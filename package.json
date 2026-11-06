@@ -7,6 +7,9 @@
     "node": ">=20.19.0"
   },
   "scripts": {
+    "backlog": "backlog",
+    "backlog:board": "backlog board",
+    "backlog:web": "backlog browser",
     "build": "pnpm --filter @playgrounds/web build",
     "db:generate": "drizzle-kit generate --config packages/db/drizzle.config.ts",
     "db:migrate": "drizzle-kit migrate --config packages/db/drizzle.config.ts",
@@ -19,6 +22,7 @@
   },
   "devDependencies": {
     "@types/node": "^20.19.0",
+    "backlog.md": "1.55.3",
     "drizzle-kit": "0.31.11",
     "eslint": "10.14.0",
     "eslint-config-next": "16.4.5",

@@ -6,6 +6,9 @@
 
 ```bash
 pnpm install                # зависимости
+pnpm backlog task list --ready --plain   # доступные задачи
+pnpm backlog:board          # Kanban в терминале
+pnpm backlog:web            # локальный веб-интерфейс
 docker compose up -d db     # PostGIS локально
 pnpm db:migrate             # применить миграции
 pnpm etl:osm --city minsk   # загрузить площадки из OSM
@@ -21,9 +24,10 @@ apps/web/            Next.js приложение (UI + API routes)
 packages/db/         Drizzle схема, миграции, запросы
 packages/etl/        Импорт из OSM (Overpass), нормализация тегов
 packages/shared/     Zod-схемы, типы, константы (теги оборудования)
+backlog/             Markdown-задачи и конфигурация Backlog.md
 docs/decisions/      ADR — решения и их причины
 docs/specs/          Спеки фаз
-docs/backlog.md      Очередь задач для агентов
+docs/backlog.md      Правила очереди задач для агентов
 ```
 
 ## Правила для агентов
@@ -39,6 +43,17 @@ docs/backlog.md      Очередь задач для агентов
 9. Решения фиксируй в ADR (`docs/decisions/NNNN-title.md`), если выбор влияет на архитектуру. Агент следующей сессии ничего не помнит, кроме репозитория.
 10. Атрибуция OSM обязательна в UI карты и на страницах с данными: «© OpenStreetMap contributors» со ссылкой на лицензию ODbL.
 11. Приватность: не логировать точные координаты пользователей; фото проходят модерацию до публикации.
+
+## Учёт задач (Backlog.md)
+
+Подробности и примеры: `docs/backlog.md`. Задачи и конфигурация лежат в `backlog/` и версионируются вместе с кодом.
+
+1. В начале работы посмотри доступные задачи: `pnpm backlog task list --ready --plain`. Если пользователь просит создать задачу, используй `pnpm backlog task create` с описанием, acceptance criteria, приоритетом и labels.
+2. Создавай и изменяй задачи через CLI, а не ручным редактированием frontmatter. Один агент одновременно ведёт одну задачу `In Progress` на одной ветке.
+3. При начале: `pnpm backlog task edit task-N -s "In Progress" --plan "..."`. Зафиксируй ветку в notes или комментарии задачи.
+4. Отмечай acceptance criterion через `--check-ac N` только после его фактической проверки. При блокировке добавь `--comment "..."` с причиной.
+5. После обязательных проверок запиши `--final-summary "..."` и переведи задачу в `In Review`. В `Done` — только после принятия результата пользователем.
+6. Не включай `auto_commit` и `remote_operations` без просьбы пользователя. Когда коммит запрошен, файл задачи входит в тот же коммит, что и её код.
 
 ## Стиль
 
