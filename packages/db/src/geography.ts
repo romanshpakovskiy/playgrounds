@@ -20,11 +20,15 @@ export const parseGeographyPoint = (value: string): Coordinate => {
   }
 
   const buffer = Buffer.from(value, "hex");
-  if (buffer.length < 21) {
+  if (buffer.length < 5) {
     throw new Error("Invalid EWKB point");
   }
 
-  const littleEndian = buffer.readUInt8(0) === 1;
+  const byteOrder = buffer.readUInt8(0);
+  if (byteOrder !== 0 && byteOrder !== 1) {
+    throw new Error("Invalid EWKB byte order");
+  }
+  const littleEndian = byteOrder === 1;
   const readUInt32 = (offset: number) =>
     littleEndian ? buffer.readUInt32LE(offset) : buffer.readUInt32BE(offset);
   const readDouble = (offset: number) =>
@@ -40,7 +44,12 @@ export const parseGeographyPoint = (value: string): Coordinate => {
     throw new Error("Expected SRID 4326");
   }
 
-  const coordinatesOffset = hasSrid ? 13 : 9;
+  const expectedLength = hasSrid ? 25 : 21;
+  if (buffer.length !== expectedLength) {
+    throw new Error("Invalid EWKB point length");
+  }
+
+  const coordinatesOffset = hasSrid ? 9 : 5;
   return coordinateSchema.parse({
     lon: readDouble(coordinatesOffset),
     lat: readDouble(coordinatesOffset + 8),
