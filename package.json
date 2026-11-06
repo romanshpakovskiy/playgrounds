@@ -1,0 +1,29 @@
+{
+  "name": "playgrounds",
+  "version": "0.1.0",
+  "private": true,
+  "packageManager": "pnpm@12.18.0",
+  "engines": {
+    "node": ">=20.19.0"
+  },
+  "scripts": {
+    "build": "pnpm --filter @playgrounds/web build",
+    "db:generate": "drizzle-kit generate --config packages/db/drizzle.config.ts",
+    "db:migrate": "drizzle-kit migrate --config packages/db/drizzle.config.ts",
+    "dev": "pnpm --filter @playgrounds/web dev",
+    "etl:osm": "tsx packages/etl/src/cli.ts",
+    "lint": "eslint .",
+    "test": "pnpm --recursive --if-present test",
+    "test:e2e": "pnpm --filter @playgrounds/web test:e2e",
+    "typecheck": "pnpm --recursive --if-present typecheck"
+  },
+  "devDependencies": {
+    "@types/node": "^20.19.0",
+    "drizzle-kit": "0.31.11",
+    "eslint": "10.14.0",
+    "eslint-config-next": "16.4.5",
+    "tsx": "4.23.15",
+    "typescript": "5.9.3",
+    "vitest": "4.1.12"
+  }
+}
