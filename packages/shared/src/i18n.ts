@@ -7,6 +7,12 @@ export const messages = {
     "Карта турников и workout-площадок. Сейчас проект на начальной фазе: данные OpenStreetMap, поиск площадок рядом и открытый API.",
   "app.phase": "Интерактивная карта появится в следующей фазе.",
   "app.apiLink": "Открыть API площадок рядом с центром Минска",
+  "app.sitesHeading": "Площадки рядом с центром Минска",
+  "app.empty": "Площадки пока не найдены.",
+  "app.noName": "Без названия",
+  "app.equipmentLabel": "Оборудование",
+  "app.distanceLabel": "Расстояние",
+  "app.meters": "м",
   "map.attribution": "© OpenStreetMap contributors",
   "map.license": "Лицензия ODbL",
 } as const;
