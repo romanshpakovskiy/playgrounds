@@ -9,6 +9,7 @@ import { EquipmentFilter } from "./EquipmentFilter";
 import { ResponsivePanel } from "./ResponsivePanel";
 import { SiteDetails } from "./SiteDetails";
 import { MapControls } from "./MapControls";
+import { MAP_FETCH_LIMIT } from "@/app/lib/siteLinks";
 
 const vectorStyleUrl = "https://tiles.openfreemap.org/styles/liberty";
 
@@ -65,7 +66,7 @@ export default function MapView() {
       south: bounds.getSouth().toFixed(4),
       east: bounds.getEast().toFixed(4),
       north: bounds.getNorth().toFixed(4),
-      limit: "200",
+      limit: String(MAP_FETCH_LIMIT),
     });
 
     if (equipmentRef.current.length > 0) {
@@ -390,7 +391,7 @@ export default function MapView() {
         mode={isMobile ? "mobile" : "desktop"}
         isOpen={activePanel === "filters"}
         onClose={() => setActivePanel(null)}
-        title={messages["map.filter.title"]}
+        title={messages["map.controls.filters"]}
       >
         <EquipmentFilter selected={equipment} onChange={setEquipment} />
       </ResponsivePanel>

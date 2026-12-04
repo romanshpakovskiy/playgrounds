@@ -15,11 +15,11 @@ export default async function AboutPage() {
   });
 
   return (
-    <main>
+    <main className="text-page">
       <h1>{messages["app.title"]}</h1>
       <p>{messages["app.pilot"]}</p>
       <p>{messages["app.description"]}</p>
-      <p>{messages["app.phase"]}</p>
+      <p>{messages["app.mapStatus"]}</p>
 
       <p>
         <GameLink />

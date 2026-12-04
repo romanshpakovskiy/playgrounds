@@ -245,7 +245,7 @@ test.describe("responsive viewports", () => {
   }
 });
 
-test("site details link to the OSM object, without a report link by default", async ({
+test("site details offer routes and the OSM object, without a report link by default", async ({
   page,
 }) => {
   // Площадка без близких соседей: после «Моё местоположение» она окажется ровно в центре карты.
@@ -296,7 +296,7 @@ test("site details link to the OSM object, without a report link by default", as
 
   // Перелёт к «положению устройства» заканчивается новым запросом площадок.
   const moved = page.waitForResponse(
-    (res) => res.url().includes("/api/sites/within") && res.url().includes("limit=200"),
+    (res) => res.url().includes("/api/sites/within") && res.url().includes("limit=500"),
   );
   await page.getByTestId("my-location").click();
   await moved;
@@ -313,6 +313,18 @@ test("site details link to the OSM object, without a report link by default", as
   await expect(
     page.getByRole("heading", { name: site.name ?? "Без названия" }),
   ).toBeVisible();
+  await expect(page.getByTestId("route-yandex")).toHaveAttribute(
+    "href",
+    `https://yandex.ru/maps/?rtext=~${site.location.lat}%2C${site.location.lon}&rtt=pd`,
+  );
+  await expect(page.getByTestId("route-twogis")).toHaveAttribute(
+    "href",
+    `https://2gis.by/minsk?m=${site.location.lon}%2C${site.location.lat}%2C17`,
+  );
+  await expect(page.getByTestId("route-google")).toHaveAttribute(
+    "href",
+    `https://www.google.com/maps/search/?api=1&query=${site.location.lat},${site.location.lon}`,
+  );
   await expect(page.getByTestId("osm-link")).toHaveAttribute(
     "href",
     `https://www.openstreetmap.org/${site.externalId}`,

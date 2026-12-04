@@ -32,7 +32,7 @@ export default function Page() {
           <GameLink compact />
         </div>
         <MapClient />
-        <footer>
+        <footer className="map-footer">
           <a href="https://www.openstreetmap.org/copyright" rel="license">
             {messages["map.attribution"]}
           </a>

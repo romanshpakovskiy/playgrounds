@@ -4,8 +4,9 @@ export const messages = {
   "app.title": "Playgrounds",
   "app.pilot": "Пилотный город — Минск",
   "app.description":
-    "Карта турников и workout-площадок. Сейчас проект на начальной фазе: данные OpenStreetMap, поиск площадок рядом и открытый API.",
-  "app.phase": "Интерактивная карта появится в следующей фазе.",
+    "Открытая карта уличных площадок для тренировок: турники, брусья, кольца. Данные — OpenStreetMap; начинаем с Минска.",
+  "app.mapStatus":
+    "Карта работает: фильтруйте площадки по снарядам, открывайте детали и стройте маршрут.",
   "app.apiLink": "Открыть API площадок рядом с центром Минска",
   "app.mapLink": "Открыть карту площадок",
   "app.sitesHeading": "Площадки рядом с центром Минска",
@@ -32,8 +33,10 @@ export const messages = {
   "map.controls.filters": "Фильтры",
   "map.controls.myLocation": "Моё местоположение",
   "map.details.title": "Детали площадки",
-  "map.details.openInMaps": "Открыть в картах",
   "map.details.openInOsm": "Открыть в OpenStreetMap",
+  "map.details.route.yandex": "Маршрут в Яндекс Картах",
+  "map.details.route.twogis": "Маршрут в 2ГИС",
+  "map.details.route.google": "Google Карты",
   "map.details.report": "Сообщить об ошибке",
   "map.details.coordinates": "Координаты",
   "map.details.empty": "Выберите площадку на карте, чтобы увидеть детали.",

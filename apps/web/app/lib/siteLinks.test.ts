@@ -1,7 +1,7 @@
 import type { SiteSummary } from "@playgrounds/shared";
 import { describe, expect, it } from "vitest";
 
-import { osmObjectUrl, reportUrl } from "./siteLinks";
+import { MAP_FETCH_LIMIT, osmObjectUrl, reportUrl, routeLinks } from "./siteLinks";
 
 const site: SiteSummary = {
   id: "123e4567-e89b-42d3-a456-426614174000",
@@ -16,6 +16,27 @@ describe("osmObjectUrl", () => {
   it("points to the OSM object by its external id", () => {
     expect(osmObjectUrl("node/123")).toBe("https://www.openstreetmap.org/node/123");
     expect(osmObjectUrl("way/45")).toBe("https://www.openstreetmap.org/way/45");
+  });
+});
+
+describe("MAP_FETCH_LIMIT", () => {
+  it("covers a whole city in one request", () => {
+    expect(MAP_FETCH_LIMIT).toBe(500);
+  });
+});
+
+describe("routeLinks", () => {
+  it("builds walking routes and a point link in the order each service expects", () => {
+    const links = routeLinks(site);
+
+    expect(links.map((link) => link.id)).toEqual(["yandex", "twogis", "google"]);
+    // Яндекс: маршрут пешком от текущего положения (~) до точки (широта, долгота).
+    expect(links[0]?.href).toBe("https://yandex.ru/maps/?rtext=~53.9045%2C27.5615&rtt=pd");
+    // 2ГИС: точка (долгота, широта) и масштаб в городе площадки.
+    expect(links[1]?.href).toBe("https://2gis.by/minsk?m=27.5615%2C53.9045%2C17");
+    expect(links[2]?.href).toBe(
+      "https://www.google.com/maps/search/?api=1&query=53.9045,27.5615",
+    );
   });
 });
 

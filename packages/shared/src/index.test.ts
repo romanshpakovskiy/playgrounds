@@ -99,11 +99,14 @@ describe("i18n", () => {
       "map.controls.filters",
       "map.controls.myLocation",
       "map.details.title",
-      "map.details.openInMaps",
       "map.details.openInOsm",
+      "map.details.route.yandex",
+      "map.details.route.twogis",
+      "map.details.route.google",
       "map.details.report",
       "map.details.coordinates",
       "map.details.empty",
+      "app.mapStatus",
     ] as const) {
       expect(typeof messages[key]).toBe("string");
       expect(messages[key].length).toBeGreaterThan(0);

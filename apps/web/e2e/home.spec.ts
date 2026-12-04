@@ -5,12 +5,30 @@ test("about page shows the Minsk pilot and OSM attribution", async ({ page }) =>
 
   await expect(page.getByRole("heading", { name: "Playgrounds" })).toBeVisible();
   await expect(page.getByText("Пилотный город — Минск")).toBeVisible();
+  // Фраза о «следующей фазе» устарела: карта уже работает.
+  await expect(page.getByText("появится в следующей фазе")).toHaveCount(0);
 
   const attribution = page.getByRole("link", { name: /OpenStreetMap/ });
   await expect(attribution).toHaveAttribute(
     "href",
     "https://www.openstreetmap.org/copyright",
   );
+});
+
+test("about page scrolls to the last site on a phone", async ({ browser }) => {
+  const context = await browser.newContext({
+    viewport: { width: 360, height: 800 },
+    isMobile: true,
+    hasTouch: true,
+  });
+  const page = await context.newPage();
+  await page.goto("/about");
+
+  const last = page.locator('[data-testid="site"]').last();
+  await expect(last).toBeAttached();
+  await last.scrollIntoViewIfNeeded();
+  await expect(last).toBeInViewport({ ratio: 0.9 });
+  await context.close();
 });
 
 test("about page lists nearby sites from PostGIS", async ({ page }) => {

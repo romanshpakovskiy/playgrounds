@@ -30,7 +30,7 @@ html, body {
   font-size: 1.25rem;
 }
 
-footer {
+.map-footer {
   position: absolute;
   bottom: 1rem;
   left: 1rem;
@@ -42,8 +42,27 @@ footer {
   pointer-events: none;
 }
 
-footer a {
+.map-footer a {
   pointer-events: auto;
+}
+
+/*
+ * Текстовые страницы («О проекте», политика, условия) прокручиваются внутри экрана:
+ * сам документ прокрутки не имеет — это нужно карте и игре.
+ */
+.text-page {
+  box-sizing: border-box;
+  height: 100%;
+  overflow-y: auto;
+  max-width: 44rem;
+  margin: 0 auto;
+  padding: 1rem 1rem 2rem;
+}
+
+.text-page footer {
+  margin-top: 2rem;
+  font-size: 0.85rem;
+  opacity: 0.8;
 }
 
 h1 {

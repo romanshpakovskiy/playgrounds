@@ -2,7 +2,7 @@
 
 import { type SiteSummary, messages } from "@playgrounds/shared";
 
-import { osmObjectUrl, reportUrl } from "@/app/lib/siteLinks";
+import { osmObjectUrl, reportUrl, routeLinks } from "@/app/lib/siteLinks";
 
 /**
  * Шаблон адреса для сообщений об ошибке — переменная окружения NEXT_PUBLIC_REPORT_URL,
@@ -15,15 +15,27 @@ type SiteDetailsProps = {
   site: SiteSummary;
 };
 
+/** Ссылка-кнопка: маршрут в сторонней карте. Открывается в новой вкладке. */
+const buttonStyle = {
+  padding: "0.6rem 0.8rem",
+  backgroundColor: "var(--accent-color, #ff6b35)",
+  color: "white",
+  textDecoration: "none",
+  borderRadius: "8px",
+  fontWeight: "bold",
+  fontSize: "0.85rem",
+  textAlign: "center" as const,
+};
+
 /** Текстовая ссылка в карточке. */
 const linkStyle = { color: "var(--accent-color, #ff6b35)", fontWeight: "bold" };
 
 export function SiteDetails({ site }: SiteDetailsProps) {
+  const label = site.name || messages["app.noName"];
+
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: "1rem" }}>
-      <h2 style={{ margin: 0, fontSize: "1.5rem" }}>
-        {site.name || messages["app.noName"]}
-      </h2>
+      <h2 style={{ margin: 0, fontSize: "1.5rem" }}>{label}</h2>
 
       <div style={{ display: "flex", flexDirection: "column", gap: "0.5rem" }}>
         <div style={{ fontSize: "0.9rem", opacity: 0.7 }}>{messages["map.popup.equipment"]}</div>
@@ -34,10 +46,10 @@ export function SiteDetails({ site }: SiteDetailsProps) {
                 key={eq}
                 style={{
                   padding: "0.2rem 0.6rem",
-                  backgroundColor: "#f0f0f0",
+                  backgroundColor: "var(--chip-color, #f0f0f0)",
                   borderRadius: "4px",
                   fontSize: "0.8rem",
-                  border: "1px solid #ddd"
+                  border: "1px solid #ddd",
                 }}
               >
                 {messages[`map.filter.${eq}` as keyof typeof messages]}
@@ -47,6 +59,24 @@ export function SiteDetails({ site }: SiteDetailsProps) {
             <span>—</span>
           )}
         </div>
+      </div>
+
+      <div
+        data-testid="route-links"
+        style={{ display: "flex", flexWrap: "wrap", gap: "0.5rem" }}
+      >
+        {routeLinks(site).map((link) => (
+          <a
+            key={link.id}
+            href={link.href}
+            target="_blank"
+            rel="noopener noreferrer"
+            data-testid={`route-${link.id}`}
+            style={buttonStyle}
+          >
+            {messages[`map.details.route.${link.id}`]}
+          </a>
+        ))}
       </div>
 
       <div
@@ -87,25 +117,6 @@ export function SiteDetails({ site }: SiteDetailsProps) {
           </a>
         )}
       </div>
-
-      <a
-        href={`https://www.google.com/maps/search/?api=1&query=${site.location.lat},${site.location.lon}`}
-        target="_blank"
-        rel="noopener noreferrer"
-        style={{
-          display: "block",
-          textAlign: "center",
-          padding: "0.8rem",
-          backgroundColor: "var(--accent-color, #ff6b35)",
-          color: "white",
-          textDecoration: "none",
-          borderRadius: "8px",
-          fontWeight: "bold",
-          marginTop: "1rem"
-        }}
-      >
-        {messages["map.details.openInMaps"]}
-      </a>
     </div>
   );
 }
