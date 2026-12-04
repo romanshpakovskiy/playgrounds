@@ -62,6 +62,10 @@ export default async function AboutPage() {
         </a>
         {" — "}
         {messages["map.license"]}
+        <br />
+        <a href="/privacy">{messages["app.privacyLink"]}</a>
+        {" · "}
+        <a href="/terms">{messages["app.termsLink"]}</a>
       </footer>
     </main>
   );

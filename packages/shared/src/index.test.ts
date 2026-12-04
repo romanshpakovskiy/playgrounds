@@ -107,6 +107,8 @@ describe("i18n", () => {
       "map.details.coordinates",
       "map.details.empty",
       "app.mapStatus",
+      "app.privacyLink",
+      "app.termsLink",
     ] as const) {
       expect(typeof messages[key]).toBe("string");
       expect(messages[key].length).toBeGreaterThan(0);

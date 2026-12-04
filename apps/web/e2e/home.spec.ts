@@ -15,6 +15,18 @@ test("about page shows the Minsk pilot and OSM attribution", async ({ page }) =>
   );
 });
 
+test("about page links to the privacy policy and the terms", async ({ page }) => {
+  await page.goto("/about");
+
+  await expect(
+    page.getByRole("link", { name: "Политика конфиденциальности" }),
+  ).toHaveAttribute("href", "/privacy");
+  await expect(page.getByRole("link", { name: "Условия использования" })).toHaveAttribute(
+    "href",
+    "/terms",
+  );
+});
+
 test("about page scrolls to the last site on a phone", async ({ browser }) => {
   const context = await browser.newContext({
     viewport: { width: 360, height: 800 },
