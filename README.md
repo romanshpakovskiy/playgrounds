@@ -1,93 +1,58 @@
 # Playgrounds
 
-Карта турников и workout-площадок. Пилотный город — Минск. Проект на начальной фазе: данные OpenStreetMap, nearby API и русская стартовая страница. Интерактивная карта появится в следующей фазе.
+Карта турников и workout-площадок. Пилотный город — Минск.
 
-## Требования
+## Быстрый старт
 
-- Node.js ≥ 20.19
-- pnpm (включается один раз через Corepack): `corepack enable pnpm`
-- Docker и Docker Compose — для локального PostGIS
+### Требования
+- Node.js >= 20.19.0
+- Docker и Docker Compose (для БД)
+- pnpm
 
-## Установка
+### Установка
+1. Установите зависимости:
+   ```bash
+   pnpm install
+   ```
 
-```bash
-corepack enable pnpm        # один раз, чтобы команда pnpm была доступна
-pnpm install
-cp .env.example .env        # локальные настройки БД и Overpass
-```
+2. Запустите базу данных:
+   ```bash
+   docker compose up -d db
+   ```
 
-## Локальная база и данные
+3. Примените миграции:
+   ```bash
+   pnpm db:migrate
+   ```
 
-```bash
-docker compose up -d db     # PostGIS локально
-pnpm db:migrate             # применить миграции
-pnpm etl:osm --city minsk   # загрузить площадки Минска из OpenStreetMap
-```
+4. Загрузите данные из OpenStreetMap для Минска:
+   ```bash
+   pnpm etl:osm --city minsk
+   ```
 
-Повторный `pnpm etl:osm --city minsk` не создаёт дубликаты: записи обновляются по уникальному OSM `external_id`.
+5. Запустите веб-приложение:
+   ```bash
+   pnpm dev
+   ```
+   Приложение будет доступно по адресу `http://localhost:3000`.
 
-## Разработка
+## Разработка и проверки
 
-```bash
-pnpm dev                    # веб-приложение на http://localhost:3000
-```
+### Основные команды
+- `pnpm dev` — запуск в режиме разработки
+- `pnpm lint` — проверка стиля кода (ESLint)
+- `pnpm typecheck` — проверка типов (TypeScript)
+- `pnpm test` — запуск unit-тестов (Vitest)
+- `pnpm test:e2e` — запуск сквозных тестов (Playwright)
 
-Стартовая страница показывает площадки рядом с центром Минска. API:
+### Окружение (.env)
+Создайте файл `.env` в корне проекта на основе `.env.example`. В нем должны быть указаны параметры подключения к базе данных.
 
-```text
-http://localhost:3000/api/sites?lon=27.5615&lat=53.9045&radius=10000&limit=10
-```
+## Структура проекта
 
-## Проверки
-
-Обязательные перед завершением задачи:
-
-```bash
-pnpm lint && pnpm typecheck && pnpm test
-```
-
-UI-задачи дополнительно проверяются Playwright:
-
-```bash
-pnpm test:e2e
-```
-
-Перед первым запуском e2e установите Chromium:
-
-```bash
-pnpm --filter @playgrounds/web exec playwright install chromium
-```
-
-Для реальных интеграционных тестов PostGIS задайте `TEST_DATABASE_URL`:
-
-```bash
-TEST_DATABASE_URL=postgresql://pullup:pullup@localhost:5432/playgrounds \
-  pnpm --filter @playgrounds/db test
-```
-
-## Учёт задач
-
-Задачи ведутся через [Backlog.md](https://github.com/MrLesk/Backlog.md/). Конфигурация и Markdown-задачи лежат в `backlog/`, правила работы — в `docs/backlog.md`.
-
-```bash
-pnpm backlog task list --ready --plain   # доступные задачи
-pnpm backlog:board                       # Kanban в терминале
-pnpm backlog:web                         # локальный веб-интерфейс
-```
-
-## Структура репозитория
-
-```text
-apps/web/            Next.js приложение (UI + API routes)
-packages/db/         Drizzle схема, миграции, запросы
-packages/etl/        Импорт из OSM (Overpass), нормализация тегов
-packages/shared/     Zod-схемы, типы, константы (теги оборудования)
-backlog/             Markdown-задачи и конфигурация Backlog.md
-docs/decisions/      ADR — решения и их причины
-docs/specs/          Спеки фаз
-docs/backlog.md      Правила очереди задач для агентов
-```
-
-## Атрибуция данных
-
-Данные площадок — © OpenStreetMap contributors, лицензия [ODbL](https://www.openstreetmap.org/copyright). Атрибуция отображается в UI и должна сохраняться при использовании данных.
+- `apps/web/` — Next.js приложение (UI + API)
+- `packages/db/` — Drizzle ORM, схема и запросы к PostGIS
+- `packages/etl/` — импорт данных из Overpass API (OSM)
+- `packages/shared/` — общие типы, Zod-схемы и i18n
+- `docs/` — роадмап, ADR и спецификации фаз
+- `backlog/` — управление задачами

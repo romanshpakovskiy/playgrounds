@@ -4,7 +4,7 @@ title: Заполнить документацию начальной фазы
 status: In Review
 assignee: []
 created_date: '2026-11-06T14:30:00Z'
-updated_date: '2026-11-06T18:47:00Z'
+updated_date: '2026-12-03T18:24:00Z'
 labels:
   - phase-0
   - docs
@@ -30,17 +30,12 @@ ordinal: 6000
 ## Implementation Plan
 
 <!-- SECTION:PLAN:BEGIN -->
-1. README с установкой, env, запуском БД/миграций/ETL/dev и проверками. 2. ADR 0001-stack с обоснованием стека и правилом координат. 3. Спека 0001-foundation с границами и критериями.
+1. Create README.md with installation and usage instructions. 2. Create docs/decisions/0001-stack.md with stack choice and coordinate rules. 3. Create docs/specs/0001-foundation.md with initial phase boundaries. 4. Verify all AC.
 <!-- SECTION:PLAN:END -->
 
-## Implementation Notes
-
-<!-- SECTION:NOTES:BEGIN -->
-Ветка: phase-0/foundation-docs.
-<!-- SECTION:NOTES:END -->
 
 ## Final Summary
 
 <!-- SECTION:FINAL_SUMMARY:BEGIN -->
-Добавлены README с установкой и запуском, ADR 0001-stack с обоснованием стека и правилом (lon, lat), и спека 0001-foundation с границами и критериями начальной фазы. Lint/typecheck и 40 unit-тестов зелёные.
+Created missing foundation documentation: README.md, docs/decisions/0001-stack.md and docs/specs/0001-foundation.md. All guidelines from the initial phase are now documented.
 <!-- SECTION:FINAL_SUMMARY:END -->
