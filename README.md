@@ -45,6 +45,7 @@
 - `pnpm typecheck` — проверка типов (TypeScript)
 - `pnpm test` — unit- и интеграционные тесты (Vitest)
 - `pnpm test:e2e` — сквозные тесты (Playwright)
+- `pnpm etl:osm --city minsk` — импорт площадок из OpenStreetMap; раз в месяц — по регламенту в `docs/runbook.md` (снимок базы, проверки, возврат при сбое)
 - `pnpm db:seed` — тестовые площадки для e2e (только для пустой базы)
 
 ### Проверки и CI
@@ -80,5 +81,5 @@ pnpm build && pnpm test:e2e    # Playwright сам соберёт и запус�
 - `packages/db/` — Drizzle ORM, схема и запросы к PostGIS
 - `packages/etl/` — импорт данных из Overpass API (OSM)
 - `packages/shared/` — общие типы, Zod-схемы и i18n
-- `docs/` — роадмап, ADR и спецификации фаз
+- `docs/` — роадмап, регламент обновления данных, ADR и спецификации фаз
 - `backlog/` — управление задачами
