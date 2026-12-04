@@ -1,13 +1,17 @@
 import {
+  bboxQuerySchema,
   coordinateSchema,
   equipmentSchema,
   nearbyQuerySchema,
   osmExternalIdSchema,
   osmSiteInputSchema,
   siteSchema,
+  siteSummarySchema,
+  type BboxQuery,
   type NearbyQuery,
   type OsmSiteInput,
   type Site,
+  type SiteSummary,
 } from "@playgrounds/shared";
 import { sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
@@ -117,4 +121,62 @@ export const upsertOsmSites = async (
   }
 
   return batch.length;
+};
+
+const bboxSiteRowSchema = z
+  .object({
+    id: z.uuid(),
+    externalId: osmExternalIdSchema,
+    city: z.string().min(1),
+    name: z.string().nullable(),
+    lon: z.coerce.number(),
+    lat: z.coerce.number(),
+    equipment: z.array(equipmentSchema),
+  })
+  .strict()
+  .transform(({ lon, lat, ...row }) => ({
+    ...row,
+    location: coordinateSchema.parse({ lon, lat }),
+  }))
+  .pipe(siteSummarySchema);
+
+export const buildSitesInBoundingBoxQuery = (input: BboxQuery): SQL => {
+  const { west, south, east, north, equipment, limit } =
+    bboxQuerySchema.parse(input);
+  const equipmentFilter = equipment && equipment.length > 0 ? equipment : undefined;
+
+  const conditions = [
+    sql`sites.location && ST_MakeEnvelope(${west}, ${south}, ${east}, ${north}, 4326)::geography`,
+  ];
+
+  if (equipmentFilter) {
+    conditions.push(
+      sql`sites.equipment && ARRAY(SELECT jsonb_array_elements_text(${JSON.stringify(equipmentFilter)}::jsonb))`,
+    );
+  }
+
+  return sql`
+    SELECT
+      sites.id AS id,
+      sites.external_id AS "externalId",
+      sites.city AS city,
+      sites.name AS name,
+      ST_X(sites.location::geometry) AS lon,
+      ST_Y(sites.location::geometry) AS lat,
+      sites.equipment AS equipment
+    FROM sites
+    WHERE ${sql.join(conditions, sql` AND `)}
+    LIMIT ${limit}
+  `;
+};
+
+export const parseBboxSiteRows = (rows: unknown): SiteSummary[] =>
+  z.array(bboxSiteRowSchema).parse(rows);
+
+export const findSitesInBoundingBox = async (
+  executor: QueryExecutor,
+  input: BboxQuery,
+): Promise<SiteSummary[]> => {
+  const rows = await executor.execute(buildSitesInBoundingBoxQuery(input));
+  return parseBboxSiteRows(rows);
 };

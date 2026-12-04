@@ -5,6 +5,8 @@ import { describe, expect, it } from "vitest";
 import {
   buildNearbySitesQuery,
   buildOsmSitesUpsertQuery,
+  buildSitesInBoundingBoxQuery,
+  parseBboxSiteRows,
   parseNearbySiteRows,
 } from "./sites";
 
@@ -87,5 +89,91 @@ describe("parseNearbySiteRows", () => {
 
   it("rejects malformed database rows", () => {
     expect(() => parseNearbySiteRows([{ id: "invalid" }])).toThrow();
+  });
+});
+
+describe("buildSitesInBoundingBoxQuery", () => {
+  const bbox = { west: 27.3, south: 53.8, east: 27.7, north: 54, limit: 200 };
+
+  it("binds bbox in (west, south, east, north) order without equipment filter", () => {
+    const query = dialect.sqlToQuery(buildSitesInBoundingBoxQuery(bbox));
+
+    expect(query.params).toEqual([27.3, 53.8, 27.7, 54, 200]);
+    expect(query.sql).toContain("ST_MakeEnvelope");
+    expect(query.sql).toContain("&&");
+    expect(query.sql).not.toContain("sites.equipment &&");
+    expect(query.sql).not.toContain("27.3");
+  });
+
+  it("appends an equipment overlap filter parameterized via JSONB", () => {
+    const query = dialect.sqlToQuery(
+      buildSitesInBoundingBoxQuery({
+        ...bbox,
+        equipment: ["pull_up_bar", "parallel_bars"],
+      }),
+    );
+
+    expect(query.params).toEqual([
+      27.3,
+      53.8,
+      27.7,
+      54,
+      JSON.stringify(["pull_up_bar", "parallel_bars"]),
+      200,
+    ]);
+    expect(query.sql).toContain("sites.equipment");
+    expect(query.sql).toContain("jsonb_array_elements_text");
+  });
+
+  it("treats an empty equipment array as no filter", () => {
+    const query = dialect.sqlToQuery(
+      buildSitesInBoundingBoxQuery({ ...bbox, equipment: [] }),
+    );
+
+    expect(query.params).toEqual([27.3, 53.8, 27.7, 54, 200]);
+    expect(query.sql).not.toContain("sites.equipment &&");
+  });
+});
+
+describe("parseBboxSiteRows", () => {
+  it("maps database rows to site summaries without distanceMeters", () => {
+    const [site] = parseBboxSiteRows([
+      {
+        id: "123e4567-e89b-42d3-a456-426614174000",
+        externalId: "node/1",
+        city: "minsk",
+        name: null,
+        lon: 27.5615,
+        lat: 53.9045,
+        equipment: ["pull_up_bar"],
+      },
+    ]);
+
+    expect(site).toEqual({
+      id: "123e4567-e89b-42d3-a456-426614174000",
+      externalId: "node/1",
+      city: "minsk",
+      name: null,
+      location: { lon: 27.5615, lat: 53.9045 },
+      equipment: ["pull_up_bar"],
+    });
+  });
+
+  it("rejects rows with distanceMeters or invalid ids", () => {
+    expect(() =>
+      parseBboxSiteRows([
+        {
+          id: "123e4567-e89b-42d3-a456-426614174000",
+          externalId: "node/1",
+          city: "minsk",
+          name: null,
+          lon: 27.5615,
+          lat: 53.9045,
+          equipment: ["pull_up_bar"],
+          distanceMeters: 0,
+        },
+      ]),
+    ).toThrow();
+    expect(() => parseBboxSiteRows([{ id: "invalid" }])).toThrow();
   });
 });

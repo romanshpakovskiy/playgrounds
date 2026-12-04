@@ -4,7 +4,11 @@ import postgres, { type Sql } from "postgres";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 import * as schema from "../schema";
-import { findNearbySites, upsertOsmSites } from "./sites";
+import {
+  findNearbySites,
+  findSitesInBoundingBox,
+  upsertOsmSites,
+} from "./sites";
 
 const databaseUrl = process.env.TEST_DATABASE_URL;
 const describePostgis = describe.runIf(Boolean(databaseUrl));
@@ -102,5 +106,32 @@ describePostgis("PostGIS sites queries", () => {
       equipment: ["dip_bars"],
       location: center.location,
     });
+  });
+
+  it("returns sites within a bounding box and applies equipment filter", async () => {
+    const database = getDatabase();
+    await upsertOsmSites(database, [center, nearby, farAway]);
+
+    const within = await findSitesInBoundingBox(database, {
+      west: 27.55,
+      south: 53.9,
+      east: 27.57,
+      north: 53.91,
+      limit: 50,
+    });
+    expect(within.map((site) => site.externalId).sort()).toEqual([
+      "node/1001",
+      "node/1002",
+    ]);
+
+    const filtered = await findSitesInBoundingBox(database, {
+      west: 27.55,
+      south: 53.9,
+      east: 27.57,
+      north: 53.91,
+      equipment: ["pull_up_bar"],
+      limit: 50,
+    });
+    expect(filtered.map((site) => site.externalId)).toEqual(["node/1001"]);
   });
 });
