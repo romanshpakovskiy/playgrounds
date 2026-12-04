@@ -238,6 +238,16 @@ export default function MapView() {
 
       map.on("moveend", scheduleFetch);
       void fetchSites();
+
+      setTimeout(() => {
+        try {
+          if (map.getLayer("building-3d")) {
+            map.setLayoutProperty("building-3d", "visibility", "visible");
+          }
+        } catch {
+          // 3D-здания опциональны: сбой стиля не должен ломать карту.
+        }
+      }, 1000);
     });
 
     return () => {
