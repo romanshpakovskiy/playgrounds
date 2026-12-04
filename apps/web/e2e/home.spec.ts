@@ -75,3 +75,11 @@ test("nearby API returns sites JSON", async ({ request }) => {
   const body = await response.json();
   expect(Array.isArray(body.sites)).toBe(true);
 });
+
+test("site API stays read-only: writes are rejected", async ({ request }) => {
+  // Сервис не записывает ничего от пользователя: у маршрутов есть только GET.
+  for (const path of ["/api/sites", "/api/sites/within", "/api/health"]) {
+    const response = await request.post(path);
+    expect(response.status(), path).toBe(405);
+  }
+});

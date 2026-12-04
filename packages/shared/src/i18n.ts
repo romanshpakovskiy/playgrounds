@@ -49,6 +49,8 @@ export const messages = {
   "map.state.loading": "Загрузка площадок…",
   "map.state.error": "Не удалось загрузить площадки. Попробуйте позже.",
   "map.state.empty": "Площадки в этом районе не найдены. Измените область карты или фильтры.",
+  "map.state.mapError": "Карта не загрузилась. Проверьте подключение к интернету.",
+  "map.state.reload": "Обновить страницу",
   "map.geolocation.unsupported": "Геолокация не поддерживается браузером",
   "map.geolocation.denied": "Не удалось получить ваше местоположение",
   "map.geolocation.reset": "Сбросить",

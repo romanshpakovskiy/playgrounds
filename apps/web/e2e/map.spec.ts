@@ -216,6 +216,21 @@ test("map shows error state when API fails", async ({ page }) => {
   await expect(page.getByTestId("map-status-error")).toBeVisible({ timeout: 10000 });
 });
 
+test("map explains itself when its style cannot load", async ({ page }) => {
+  // Сервер подложки недоступен: карта не должна оставаться молчаливо пустой.
+  await page.route("https://tiles.openfreemap.org/styles/liberty", (route) => route.abort());
+
+  await page.goto("/");
+
+  const notice = page.getByTestId("map-status-map-error");
+  await expect(notice).toBeVisible({ timeout: 10_000 });
+  await expect(notice).toContainText("Карта не загрузилась");
+  await expect(notice.getByRole("link", { name: "Обновить страницу" })).toHaveAttribute(
+    "href",
+    "/",
+  );
+});
+
 test.describe("responsive viewports", () => {
   for (const [name, viewport] of [
     ["mobile-360x800", { width: 360, height: 800 }],

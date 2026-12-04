@@ -93,6 +93,8 @@ describe("i18n", () => {
       "map.state.loading",
       "map.state.error",
       "map.state.empty",
+      "map.state.mapError",
+      "map.state.reload",
       "map.geolocation.unsupported",
       "map.geolocation.denied",
       "map.geolocation.reset",

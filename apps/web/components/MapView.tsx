@@ -26,8 +26,29 @@ const escapeHtml = (value: string): string =>
         ">": "&gt;",
         '"': "&quot;",
         "'": "&#39;",
-      })[char] ?? char,
+        })[char] ?? char,
   );
+
+/** Пояснение в центре пустой карты: подложка не загрузилась, карта бесполезна. */
+const styleErrorStyle = {
+  position: "absolute" as const,
+  top: "50%",
+  left: "50%",
+  transform: "translate(-50%, -50%)",
+  zIndex: 15,
+  boxSizing: "border-box" as const,
+  // Ширина по тексту: без неё карточка сжимается до половины экрана (от left: 50% до края).
+  width: "max-content",
+  maxWidth: "min(80vw, 28rem)",
+  padding: "1rem 1.25rem",
+  borderRadius: "12px",
+  textAlign: "center" as const,
+  fontSize: "0.95rem",
+  lineHeight: 1.5,
+  backgroundColor: "var(--bg-color, white)",
+  color: "var(--error-text, #c0392b)",
+  boxShadow: "0 2px 12px rgba(0,0,0,0.15)",
+};
 
 export default function MapView() {
   const containerRef = useRef<HTMLDivElement>(null);
@@ -41,6 +62,7 @@ export default function MapView() {
   const [selectedSite, setSelectedSite] = useState<SiteSummary | null>(null);
   const [isMobile, setIsMobile] = useState(false);
   const [fetchState, setFetchState] = useState<FetchState>("idle");
+  const [isStyleFailed, setIsStyleFailed] = useState(false);
 
   useEffect(() => {
     sitesRef.current = sites;
@@ -119,6 +141,20 @@ export default function MapView() {
       "top-right",
     );
 
+    // Ошибки отдельных тайлов и шрифтов карта переживает. Стиль без единого слоя — нет:
+    // карта остаётся пустой, и пользователь без пояснения не понимает, что случилось.
+    let isStyleLoaded = false;
+    map.on("error", (event: maplibregl.ErrorEvent & { tile?: unknown }) => {
+      if (isStyleLoaded || event.tile) {
+        return;
+      }
+      // Пока стиль не получен, getStyle() возвращает undefined.
+      const styleLayers = map.getStyle()?.layers ?? [];
+      if (styleLayers.length === 0) {
+        setIsStyleFailed(true);
+      }
+    });
+
     const scheduleFetch = () => {
       if (fetchTimerRef.current) {
         clearTimeout(fetchTimerRef.current);
@@ -129,6 +165,7 @@ export default function MapView() {
     };
 
     map.on("load", () => {
+      isStyleLoaded = true;
       map.addSource("sites", {
         type: "geojson",
         data: { type: "FeatureCollection", features: [] },
@@ -406,6 +443,15 @@ export default function MapView() {
           }}
         >
           {messages["map.state.empty"]}
+        </div>
+      )}
+
+      {isStyleFailed && (
+        <div role="alert" data-testid="map-status-map-error" style={styleErrorStyle}>
+          {messages["map.state.mapError"]}{" "}
+          <a href="/" style={{ color: "inherit", fontWeight: "bold" }}>
+            {messages["map.state.reload"]}
+          </a>
         </div>
       )}
 
