@@ -2,9 +2,21 @@
 
 import { type SiteSummary, messages } from "@playgrounds/shared";
 
+import { osmObjectUrl, reportUrl } from "@/app/lib/siteLinks";
+
+/**
+ * Шаблон адреса для сообщений об ошибке — переменная окружения NEXT_PUBLIC_REPORT_URL,
+ * например `https://github.com/owner/repo/issues/new?title={title}&body={body}`.
+ * Без переменной кнопки нет: сообщение должно уходить в настоящее место.
+ */
+const REPORT_TEMPLATE = process.env.NEXT_PUBLIC_REPORT_URL;
+
 type SiteDetailsProps = {
   site: SiteSummary;
 };
+
+/** Текстовая ссылка в карточке. */
+const linkStyle = { color: "var(--accent-color, #ff6b35)", fontWeight: "bold" };
 
 export function SiteDetails({ site }: SiteDetailsProps) {
   return (
@@ -37,9 +49,43 @@ export function SiteDetails({ site }: SiteDetailsProps) {
         </div>
       </div>
 
-      <div style={{ marginTop: "1rem", padding: "1rem", backgroundColor: "#f9f9f9", borderRadius: "8px", fontSize: "0.85rem" }}>
-        <strong>{messages["map.details.coordinates"]}</strong><br />
-        {site.location.lat.toFixed(5)}, {site.location.lon.toFixed(5)}
+      <div
+        style={{
+          margin: 0,
+          padding: "0.75rem 1rem",
+          backgroundColor: "var(--soft-color, #f9f9f9)",
+          borderRadius: "8px",
+          fontSize: "0.85rem",
+          display: "flex",
+          flexDirection: "column",
+          gap: "0.5rem",
+        }}
+      >
+        <div>
+          <strong>{messages["map.details.coordinates"]}</strong>
+          <br />
+          {site.location.lat.toFixed(5)}, {site.location.lon.toFixed(5)}
+        </div>
+        <a
+          href={osmObjectUrl(site.externalId)}
+          target="_blank"
+          rel="noopener noreferrer"
+          data-testid="osm-link"
+          style={linkStyle}
+        >
+          {messages["map.details.openInOsm"]}
+        </a>
+        {REPORT_TEMPLATE && (
+          <a
+            href={reportUrl(REPORT_TEMPLATE, site)}
+            target="_blank"
+            rel="noopener noreferrer"
+            data-testid="report-link"
+            style={linkStyle}
+          >
+            {messages["map.details.report"]}
+          </a>
+        )}
       </div>
 
       <a

@@ -100,6 +100,8 @@ describe("i18n", () => {
       "map.controls.myLocation",
       "map.details.title",
       "map.details.openInMaps",
+      "map.details.openInOsm",
+      "map.details.report",
       "map.details.coordinates",
       "map.details.empty",
     ] as const) {

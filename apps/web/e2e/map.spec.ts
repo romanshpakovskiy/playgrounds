@@ -245,7 +245,9 @@ test.describe("responsive viewports", () => {
   }
 });
 
-test("marker click opens the site card", async ({ page }) => {
+test("site details link to the OSM object, without a report link by default", async ({
+  page,
+}) => {
   // Площадка без близких соседей: после «Моё местоположение» она окажется ровно в центре карты.
   type NearbySite = {
     externalId: string;
@@ -311,4 +313,10 @@ test("marker click opens the site card", async ({ page }) => {
   await expect(
     page.getByRole("heading", { name: site.name ?? "Без названия" }),
   ).toBeVisible();
+  await expect(page.getByTestId("osm-link")).toHaveAttribute(
+    "href",
+    `https://www.openstreetmap.org/${site.externalId}`,
+  );
+  // Без адреса для обращений кнопки нет: сообщение должно уходить в настоящее место.
+  await expect(page.getByTestId("report-link")).toHaveCount(0);
 });

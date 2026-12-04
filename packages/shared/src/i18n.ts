@@ -33,6 +33,8 @@ export const messages = {
   "map.controls.myLocation": "Моё местоположение",
   "map.details.title": "Детали площадки",
   "map.details.openInMaps": "Открыть в картах",
+  "map.details.openInOsm": "Открыть в OpenStreetMap",
+  "map.details.report": "Сообщить об ошибке",
   "map.details.coordinates": "Координаты",
   "map.details.empty": "Выберите площадку на карте, чтобы увидеть детали.",
   "map.state.loading": "Загрузка площадок…",
