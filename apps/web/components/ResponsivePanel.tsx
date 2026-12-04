@@ -4,6 +4,9 @@ import React, { type ReactNode } from "react";
 
 type PanelMode = "mobile" | "desktop";
 
+/** Ширина боковой панели на широком экране — карта уступает ей столько же слева. */
+export const SIDE_PANEL_WIDTH = 350;
+
 type ResponsivePanelProps = {
   children: ReactNode;
   isOpen: boolean;
@@ -23,12 +26,18 @@ export function ResponsivePanel({
 
   if (mode === "desktop") {
     return (
+      // Панель накрывает карту слева. Без абсолютного позиционирования она вставала
+      // в поток под картой — за нижним краем экрана, где её никто не видел.
       <aside
         style={{
-          width: "350px",
-          height: "100vh",
+          position: "absolute",
+          top: 0,
+          left: 0,
+          width: `${SIDE_PANEL_WIDTH}px`,
+          height: "100%",
+          boxSizing: "border-box",
           backgroundColor: "var(--bg-color, white)",
-          borderRight: "1px solid #eee",
+          borderRight: "1px solid var(--border-color)",
           display: "flex",
           flexDirection: "column",
           zIndex: 20,
@@ -38,7 +47,7 @@ export function ResponsivePanel({
         {title && (
           <div style={{
             padding: "1.5rem",
-            borderBottom: "1px solid #eee",
+            borderBottom: "1px solid var(--border-color)",
             display: "flex",
             justifyContent: "space-between",
             alignItems: "center",
@@ -83,7 +92,7 @@ export function ResponsivePanel({
           style={{
             width: "40px",
             height: "4px",
-            backgroundColor: "#ddd",
+            backgroundColor: "var(--border-color)",
             borderRadius: "2px",
             margin: "12px auto",
             cursor: "pointer"

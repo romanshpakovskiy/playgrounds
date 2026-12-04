@@ -2,6 +2,19 @@
   color-scheme: light dark;
   font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   line-height: 1.5;
+  /*
+   * Панели поверх карты. Цвета системные, как в /game: сами подстраиваются под тему
+   * устройства. Текст наследует цвет страницы и следует за темой — фон должен следовать
+   * за ним, иначе при тёмной теме на светлых панелях оказывается белый текст.
+   */
+  --bg-color: Canvas;
+  --chip-color: color-mix(in srgb, CanvasText 6%, Canvas);
+  --soft-color: color-mix(in srgb, CanvasText 4%, Canvas);
+  --border-color: color-mix(in srgb, GrayText 40%, Canvas);
+  --accent-color: #ff6b35;
+  --plaque-bg: color-mix(in srgb, Canvas 82%, transparent);
+  --error-bg: color-mix(in srgb, #c0392b 15%, Canvas);
+  --error-text: light-dark(#c0392b, #ffb3ab);
 }
 
 html, body {
@@ -23,7 +36,7 @@ html, body {
   z-index: 10;
   margin: 0;
   padding: 0.5rem 1rem;
-  background: rgba(255, 255, 255, 0.8);
+  background: var(--plaque-bg);
   backdrop-filter: blur(4px);
   border-radius: 8px;
   box-shadow: 0 2px 8px rgba(0,0,0,0.1);
@@ -65,6 +78,42 @@ html, body {
   opacity: 0.8;
 }
 
+/* Заголовок текстовой страницы — 1.5rem, как заголовок игры. При 2em слово
+   «конфиденциальности» не помещалось на телефоне и обрезалось краем экрана. */
+.text-page h1 {
+  font-size: 1.5rem;
+  overflow-wrap: anywhere;
+}
+
 h1 {
   margin-bottom: 0.25rem;
+}
+
+/*
+ * Попап MapLibre задан белым фоном жёстко, а цвет текста наследует: при тёмной теме текст
+ * в нём белый на белом. Стили MapLibre подключаются позже этого файла, поэтому селекторы
+ * усилены именем элемента — они выигрывают вне зависимости от порядка.
+ */
+div.maplibregl-popup-content {
+  background: var(--bg-color);
+}
+
+.maplibregl-popup-anchor-top div.maplibregl-popup-tip,
+.maplibregl-popup-anchor-top-left div.maplibregl-popup-tip,
+.maplibregl-popup-anchor-top-right div.maplibregl-popup-tip {
+  border-bottom-color: var(--bg-color);
+}
+
+.maplibregl-popup-anchor-bottom div.maplibregl-popup-tip,
+.maplibregl-popup-anchor-bottom-left div.maplibregl-popup-tip,
+.maplibregl-popup-anchor-bottom-right div.maplibregl-popup-tip {
+  border-top-color: var(--bg-color);
+}
+
+.maplibregl-popup-anchor-left div.maplibregl-popup-tip {
+  border-right-color: var(--bg-color);
+}
+
+.maplibregl-popup-anchor-right div.maplibregl-popup-tip {
+  border-left-color: var(--bg-color);
 }

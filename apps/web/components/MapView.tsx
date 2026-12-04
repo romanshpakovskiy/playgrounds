@@ -6,10 +6,11 @@ import "maplibre-gl/dist/maplibre-gl.css";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { EquipmentFilter } from "./EquipmentFilter";
-import { ResponsivePanel } from "./ResponsivePanel";
+import { ResponsivePanel, SIDE_PANEL_WIDTH } from "./ResponsivePanel";
 import { SiteDetails } from "./SiteDetails";
 import { MapControls } from "./MapControls";
-import { MAP_FETCH_LIMIT } from "@/app/lib/siteLinks";
+import { GameLink } from "@/app/game/GameLink";
+import { MAP_FETCH_LIMIT, equipmentLabels } from "@/app/lib/siteLinks";
 
 const vectorStyleUrl = "https://tiles.openfreemap.org/styles/liberty";
 
@@ -219,13 +220,8 @@ export default function MapView() {
           return;
         }
 
-        // Переводим технические ключи оборудования в человекочитаемые названия
-        const readableEquipment = site.equipment
-          .map(
-            (eq) =>
-              messages[`map.filter.${eq}` as keyof typeof messages] || eq,
-          )
-          .join(", ");
+        // Название площадки и снаряды — словами, как в карточке.
+        const readableEquipment = equipmentLabels(site.equipment).join(", ");
 
         // Быстрый попап для мгновенной идентификации
         new maplibregl.Popup({ closeButton: false, closeOnClick: true })
@@ -313,6 +309,32 @@ export default function MapView() {
 
   return (
     <div style={{ position: "relative", width: "100vw", height: "100vh" }}>
+      {/*
+        Заголовок и ссылка на игру — одним рядом поверх карты. Пустоты ряда карту не
+        перекрывают: она остаётся перетаскиваемой вплоть до краёв плашек. Когда на широком
+        экране слева открыта панель, ряд отступает вправо — иначе панель его накрывает;
+        заодно он не заезжает на кнопки масштаба в правом верхнем углу.
+      */}
+      <div
+        style={{
+          position: "absolute",
+          top: "1rem",
+          left: activePanel && !isMobile ? `${SIDE_PANEL_WIDTH + 16}px` : "1rem",
+          right: activePanel && !isMobile ? "3.5rem" : "1rem",
+          zIndex: 10,
+          display: "flex",
+          flexWrap: "wrap",
+          alignItems: "center",
+          gap: "0.5rem",
+          pointerEvents: "none",
+        }}
+      >
+        <h1 className="page-title" style={{ position: "static", pointerEvents: "auto" }}>
+          {messages["map.title"]}
+        </h1>
+        <GameLink compact />
+      </div>
+
       <div ref={containerRef} style={{ width: "100%", height: "100%" }} data-testid="map" />
 
       <MapControls
@@ -330,7 +352,7 @@ export default function MapView() {
             top: "4.5rem",
             left: "50%",
             transform: "translateX(-50%)",
-            backgroundColor: "rgba(255,255,255,0.9)",
+            backgroundColor: "var(--bg-color, white)",
             padding: "0.5rem 1rem",
             borderRadius: "20px",
             fontSize: "0.85rem",
@@ -351,8 +373,8 @@ export default function MapView() {
             top: "4.5rem",
             left: "50%",
             transform: "translateX(-50%)",
-            backgroundColor: "rgba(255,235,235,0.95)",
-            color: "#c0392b",
+            backgroundColor: "var(--error-bg)",
+            color: "var(--error-text, #c0392b)",
             padding: "0.5rem 1rem",
             borderRadius: "20px",
             fontSize: "0.85rem",
@@ -373,7 +395,7 @@ export default function MapView() {
             top: "4.5rem",
             left: "50%",
             transform: "translateX(-50%)",
-            backgroundColor: "rgba(255,255,255,0.9)",
+            backgroundColor: "var(--bg-color, white)",
             padding: "0.5rem 1rem",
             borderRadius: "20px",
             fontSize: "0.85rem",

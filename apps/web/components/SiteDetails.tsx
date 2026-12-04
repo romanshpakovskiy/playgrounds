@@ -49,7 +49,7 @@ export function SiteDetails({ site }: SiteDetailsProps) {
                   backgroundColor: "var(--chip-color, #f0f0f0)",
                   borderRadius: "4px",
                   fontSize: "0.8rem",
-                  border: "1px solid #ddd",
+                  border: "1px solid var(--border-color)",
                 }}
               >
                 {messages[`map.filter.${eq}` as keyof typeof messages]}

@@ -1,10 +1,20 @@
-import { CITIES, cityKeySchema, type SiteSummary } from "@playgrounds/shared";
+import {
+  CITIES,
+  cityKeySchema,
+  messages,
+  type Equipment,
+  type SiteSummary,
+} from "@playgrounds/shared";
 
 /**
  * Сколько площадок карта запрашивает за раз. Равно пределу схемы запроса (500) и
  * хватает на весь город — при отдалении ни одна площадка не выпадает.
  */
 export const MAP_FETCH_LIMIT = 500;
+
+/** Названия снарядов — те же, что в фильтре и в карточке; неизвестный ключ выводится как есть. */
+export const equipmentLabels = (equipment: readonly Equipment[]): string[] =>
+  equipment.map((value) => messages[`map.filter.${value}` as keyof typeof messages] || value);
 
 /** Объект в OpenStreetMap по внешнему идентификатору: node/123 → страница объекта. */
 export const osmObjectUrl = (externalId: string): string =>

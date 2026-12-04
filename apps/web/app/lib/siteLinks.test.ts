@@ -1,7 +1,17 @@
-import type { SiteSummary } from "@playgrounds/shared";
+import {
+  EQUIPMENT_VALUES,
+  type Equipment,
+  type SiteSummary,
+} from "@playgrounds/shared";
 import { describe, expect, it } from "vitest";
 
-import { MAP_FETCH_LIMIT, osmObjectUrl, reportUrl, routeLinks } from "./siteLinks";
+import {
+  MAP_FETCH_LIMIT,
+  equipmentLabels,
+  osmObjectUrl,
+  reportUrl,
+  routeLinks,
+} from "./siteLinks";
 
 const site: SiteSummary = {
   id: "123e4567-e89b-42d3-a456-426614174000",
@@ -37,6 +47,26 @@ describe("routeLinks", () => {
     expect(links[2]?.href).toBe(
       "https://www.google.com/maps/search/?api=1&query=53.9045,27.5615",
     );
+  });
+});
+
+describe("equipmentLabels", () => {
+  it("names every equipment value in the interface language", () => {
+    expect(equipmentLabels(EQUIPMENT_VALUES)).toEqual([
+      "Турник",
+      "Брусья",
+      "Рукоход",
+      "Кольца",
+      "Шведская стенка",
+      "Брусья для отжиманий",
+      "Скамья для пресса",
+    ]);
+  });
+
+  it("keeps an unknown key visible instead of dropping it", () => {
+    expect(equipmentLabels(["exercise_machine" as Equipment])).toEqual([
+      "exercise_machine",
+    ]);
   });
 });
 

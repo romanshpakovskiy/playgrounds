@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 
 /**
  * Подложка карты в e2e — пустой стиль из этого файла: тайлы, спрайты и шрифты всё равно
@@ -241,19 +241,22 @@ test.describe("responsive viewports", () => {
       await expect(
         page.getByRole("link", { name: /OpenStreetMap/ }).first(),
       ).toBeVisible();
+
+      // Панель фильтров открывается на экране, а не под ним — на любой ширине.
+      await page.getByTestId("toggle-filters").click();
+      await expect(page.getByTestId("equipment-filter")).toBeInViewport();
     });
   }
 });
 
-test("site details offer routes and the OSM object, without a report link by default", async ({
-  page,
-}) => {
-  // Площадка без близких соседей: после «Моё местоположение» она окажется ровно в центре карты.
-  type NearbySite = {
-    externalId: string;
-    name: string | null;
-    location: { lon: number; lat: number };
-  };
+type NearbySite = {
+  externalId: string;
+  name: string | null;
+  location: { lon: number; lat: number };
+};
+
+/** Площадка без близких соседей: после «Моё местоположение» она окажется ровно в центре карты. */
+async function findIsolatedSite(page: Page): Promise<NearbySite> {
   const response = await page.request.get(
     "/api/sites?lon=27.5615&lat=53.9045&radius=10000&limit=100",
   );
@@ -268,11 +271,14 @@ test("site details offer routes and the OSM object, without a report link by def
       return Math.hypot(dx, dy) > 40;
     }),
   );
-  expect(site).toBeDefined();
   if (!site) {
-    return;
+    throw new Error("В тестовых данных нет площадки без близких соседей");
   }
+  return site;
+}
 
+/** Кликает площадку в центре карты — открываются попап и панель «Детали площадки». */
+async function openSiteDetails(page: Page, site: NearbySite): Promise<void> {
   await page.addInitScript(
     ([lon, lat]) => {
       Object.defineProperty(navigator, "geolocation", {
@@ -304,15 +310,78 @@ test("site details offer routes and the OSM object, without a report link by def
 
   const canvas = page.locator("canvas.maplibregl-canvas").first();
   const box = await canvas.boundingBox();
-  expect(box).not.toBeNull();
   if (!box) {
-    return;
+    throw new Error("Канвас карты не найден");
   }
   await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
 
   await expect(
     page.getByRole("heading", { name: site.name ?? "Без названия" }),
   ).toBeVisible();
+}
+
+/**
+ * Контраст текста элемента к фону под ним (WCAG). Цвета приводит к RGBA холст: он понимает
+ * любые CSS-цвета, включая системные и результат color-mix.
+ */
+async function contrastOf(locator: Locator): Promise<number> {
+  return locator.evaluate((element) => {
+    type Rgb = [number, number, number];
+    const canvas = document.createElement("canvas");
+    const context = canvas.getContext("2d");
+    if (!context) {
+      throw new Error("Холст недоступен");
+    }
+    const rgba = (cssColor: string): [...Rgb, number] => {
+      context.canvas.width = 1;
+      context.canvas.height = 1;
+      context.fillStyle = cssColor;
+      context.fillRect(0, 0, 1, 1);
+      const data = context.getImageData(0, 0, 1, 1).data;
+      const [red = 0, green = 0, blue = 0, alpha = 0] = data;
+      return [red, green, blue, alpha];
+    };
+    const luminance = ([red, green, blue]: Rgb) => {
+      const channel = (value: number) => {
+        const srgb = value / 255;
+        return srgb <= 0.04045 ? srgb / 12.92 : ((srgb + 0.055) / 1.055) ** 2.4;
+      };
+      return 0.2126 * channel(red) + 0.7152 * channel(green) + 0.0722 * channel(blue);
+    };
+    const ratio = (first: Rgb, second: Rgb) => {
+      const high = Math.max(luminance(first), luminance(second));
+      const low = Math.min(luminance(first), luminance(second));
+      return (high + 0.05) / (low + 0.05);
+    };
+
+    const [textRed, textGreen, textBlue] = rgba(getComputedStyle(element).color);
+    const text: Rgb = [textRed, textGreen, textBlue];
+    for (let node: Element | null = element; node; node = node.parentElement) {
+      const [red, green, blue, alpha] = rgba(getComputedStyle(node).backgroundColor);
+      if (alpha === 0) {
+        continue;
+      }
+      if (alpha === 255) {
+        return ratio(text, [red, green, blue]);
+      }
+      // Полупрозрачный фон (плашка поверх карты): оцениваем по худшему из непрозрачных подложек.
+      const over = (base: number): Rgb => [
+        (red * alpha + base * (255 - alpha)) / 255,
+        (green * alpha + base * (255 - alpha)) / 255,
+        (blue * alpha + base * (255 - alpha)) / 255,
+      ];
+      return Math.min(ratio(text, over(255)), ratio(text, over(0)));
+    }
+    throw new Error("У элемента нет фона");
+  });
+}
+
+test("site details offer routes and the OSM object, without a report link by default", async ({
+  page,
+}) => {
+  const site = await findIsolatedSite(page);
+  await openSiteDetails(page, site);
+
   await expect(page.getByTestId("route-yandex")).toHaveAttribute(
     "href",
     `https://yandex.ru/maps/?rtext=~${site.location.lat}%2C${site.location.lon}&rtt=pd`,
@@ -329,6 +398,42 @@ test("site details offer routes and the OSM object, without a report link by def
     "href",
     `https://www.openstreetmap.org/${site.externalId}`,
   );
+  // Ссылки карточки должны быть на экране, а не под ним.
+  await expect(page.getByTestId("route-yandex")).toBeInViewport();
+  await expect(page.getByTestId("osm-link")).toBeInViewport();
+
+  // Боковая панель не накрывает заголовок карты и ссылку на игру: они отступают вправо.
+  const edges = await page.evaluate(() => {
+    const rect = (selector: string) =>
+      document.querySelector(selector)?.getBoundingClientRect();
+    return {
+      panelRight: rect("aside")?.right ?? 0,
+      headerLeft: Math.min(
+        rect(".page-title")?.left ?? Infinity,
+        rect('[data-testid="game-link"]')?.left ?? Infinity,
+      ),
+    };
+  });
+  expect(edges.headerLeft).toBeGreaterThanOrEqual(edges.panelRight);
   // Без адреса для обращений кнопки нет: сообщение должно уходить в настоящее место.
   await expect(page.getByTestId("report-link")).toHaveCount(0);
 });
+
+for (const colorScheme of ["light", "dark"] as const) {
+  test(`title, popup and site details stay readable in ${colorScheme} color scheme`, async ({
+    page,
+  }) => {
+    await page.emulateMedia({ colorScheme });
+    const site = await findIsolatedSite(page);
+    await openSiteDetails(page, site);
+
+    // Текст следует за темой устройства только вместе с фоном: белый на белом нечитаем.
+    for (const target of [
+      page.locator(".page-title"),
+      page.locator(".maplibregl-popup-content strong"),
+      page.getByRole("heading", { name: site.name ?? "Без названия" }),
+    ]) {
+      expect(await contrastOf(target)).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+}

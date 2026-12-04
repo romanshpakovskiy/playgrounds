@@ -49,6 +49,23 @@ test("about page lists nearby sites from PostGIS", async ({ page }) => {
   await expect(page.locator('[data-testid="site"]').first()).toBeVisible();
 });
 
+test("about page names equipment in words, not with data keys", async ({ page }) => {
+  await page.goto("/about");
+
+  const list = page.getByTestId("sites");
+  await expect(list).toBeVisible();
+  const dataKeys = [
+    "pull_up_bar",
+    "parallel_bars",
+    "monkey_bars",
+    "rings",
+    "wall_bars",
+    "dip_bars",
+    "sit_up_bench",
+  ].join("|");
+  expect(await list.innerText()).not.toMatch(new RegExp(dataKeys));
+});
+
 test("nearby API returns sites JSON", async ({ request }) => {
   const response = await request.get(
     "/api/sites?lon=27.5615&lat=53.9045&radius=10000&limit=10",

@@ -2,6 +2,7 @@ import { findNearbySites, getDb } from "@playgrounds/db";
 import { CITIES, messages } from "@playgrounds/shared";
 
 import { GameLink } from "../game/GameLink";
+import { equipmentLabels } from "../lib/siteLinks";
 
 export const dynamic = "force-dynamic";
 
@@ -34,7 +35,8 @@ export default async function AboutPage() {
             <li key={site.id} data-testid="site">
               <h3>{site.name ?? messages["app.noName"]}</h3>
               <p>
-                {messages["app.equipmentLabel"]}: {site.equipment.join(", ") || "—"}
+                {messages["app.equipmentLabel"]}:{" "}
+                {equipmentLabels(site.equipment).join(", ") || "—"}
               </p>
               <p>
                 {messages["app.distanceLabel"]}: {Math.round(site.distanceMeters)}{" "}
