@@ -16,9 +16,17 @@ const overpassPayload = {
       type: "way",
       id: 2,
       center: { lon: 27.562, lat: 53.9045 },
-      tags: { "parallel_bars": "yes" },
+      tags: { leisure: "fitness_station", "parallel_bars": "yes" },
     },
   ],
+};
+
+const fitnessClub = {
+  type: "node",
+  id: 3,
+  lon: 27.57,
+  lat: 53.91,
+  tags: { leisure: "sports_centre", sport: "fitness", name: "Фитнес-клуб" },
 };
 
 const makeFetch = (payload: unknown, status = 200) =>
@@ -29,33 +37,65 @@ const makeFetch = (payload: unknown, status = 200) =>
     }),
   );
 
+const etlOptions = { city: "minsk", overpassUrl: "https://example.test/api" };
+const saveNothing = async () => ({ imported: 0, removed: 0 });
+
 describe("runOsmEtl", () => {
-  it("validates, normalizes and upserts OSM elements", async () => {
-    const upserted: OsmSiteInput[] = [];
+  it("validates, normalizes and saves OSM elements", async () => {
+    const saved: OsmSiteInput[] = [];
     const result = await runOsmEtl({
-      city: "minsk",
-      overpassUrl: "https://example.test/api",
+      ...etlOptions,
       fetchImpl: makeFetch(overpassPayload),
-      upsert: async (inputs) => {
-        upserted.push(...inputs);
-        return inputs.length;
+      save: async (inputs) => {
+        saved.push(...inputs);
+        return { imported: inputs.length, removed: 0 };
       },
     });
 
-    expect(result).toEqual({ fetched: 2, imported: 2 });
-    expect(upserted).toHaveLength(2);
-    expect(upserted[0]?.externalId).toBe("node/1");
-    expect(upserted[1]?.externalId).toBe("way/2");
-    expect(upserted[0]?.equipment).toEqual(["pull_up_bar"]);
+    expect(result).toEqual({ fetched: 2, imported: 2, removed: 0 });
+    expect(saved).toHaveLength(2);
+    expect(saved[0]?.externalId).toBe("node/1");
+    expect(saved[1]?.externalId).toBe("way/2");
+    expect(saved[0]?.equipment).toEqual(["pull_up_bar"]);
+  });
+
+  it("skips indoor objects and hands the city over together with the snapshot", async () => {
+    const saved: OsmSiteInput[] = [];
+    let savedCity: string | undefined;
+    const result = await runOsmEtl({
+      ...etlOptions,
+      fetchImpl: makeFetch({ elements: [...overpassPayload.elements, fitnessClub] }),
+      save: async (inputs, city) => {
+        saved.push(...inputs);
+        savedCity = city;
+        return { imported: inputs.length, removed: 1 };
+      },
+    });
+
+    expect(result).toEqual({ fetched: 3, imported: 2, removed: 1 });
+    expect(saved.map((site) => site.externalId)).toEqual(["node/1", "way/2"]);
+    expect(savedCity).toBe("minsk");
+  });
+
+  it("refuses a snapshot without outdoor sites so that the city is never wiped", async () => {
+    const save = vi.fn().mockResolvedValue({ imported: 0, removed: 0 });
+
+    await expect(
+      runOsmEtl({
+        ...etlOptions,
+        fetchImpl: makeFetch({ elements: [fitnessClub] }),
+        save,
+      }),
+    ).rejects.toThrow(/no outdoor training sites/);
+    expect(save).not.toHaveBeenCalled();
   });
 
   it("throws on non-ok Overpass responses", async () => {
     await expect(
       runOsmEtl({
-        city: "minsk",
-        overpassUrl: "https://example.test/api",
+        ...etlOptions,
         fetchImpl: makeFetch("error", 500),
-        upsert: async () => 0,
+        save: saveNothing,
       }),
     ).rejects.toThrow(/Overpass responded with 500/);
   });
@@ -63,10 +103,9 @@ describe("runOsmEtl", () => {
   it("throws on invalid Overpass payloads", async () => {
     await expect(
       runOsmEtl({
-        city: "minsk",
-        overpassUrl: "https://example.test/api",
+        ...etlOptions,
         fetchImpl: makeFetch({ elements: [{ type: "node", id: 1 }] }),
-        upsert: async () => 0,
+        save: saveNothing,
       }),
     ).rejects.toThrow();
   });
@@ -74,24 +113,14 @@ describe("runOsmEtl", () => {
   it("rejects unsupported cities before any network call", async () => {
     const fetchImpl = vi.fn();
     await expect(
-      runOsmEtl({
-        city: "grodno",
-        overpassUrl: "https://example.test/api",
-        fetchImpl,
-        upsert: async () => 0,
-      }),
+      runOsmEtl({ ...etlOptions, city: "grodno", fetchImpl, save: saveNothing }),
     ).rejects.toThrow();
     expect(fetchImpl).not.toHaveBeenCalled();
   });
 
   it("sends an identifying User-Agent to Overpass", async () => {
     const fetchImpl = makeFetch(overpassPayload);
-    await runOsmEtl({
-      city: "minsk",
-      overpassUrl: "https://example.test/api",
-      fetchImpl,
-      upsert: async () => 0,
-    });
+    await runOsmEtl({ ...etlOptions, fetchImpl, save: saveNothing });
 
     const options = fetchImpl.mock.calls[0]?.[1] as RequestInit;
     const headers = new Headers(options.headers);

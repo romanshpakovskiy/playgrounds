@@ -235,6 +235,12 @@ describe("equipment", () => {
       expect(equipmentSchema.parse(equipment)).toBe(equipment);
     }
   });
+
+  it("gives every equipment value a filter label", () => {
+    for (const equipment of EQUIPMENT_VALUES) {
+      expect(messages[`map.filter.${equipment}` as keyof typeof messages]).toBeTruthy();
+    }
+  });
 });
 
 describe("cities", () => {

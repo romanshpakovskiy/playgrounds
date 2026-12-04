@@ -3,6 +3,7 @@ import { PgDialect } from "drizzle-orm/pg-core";
 import { describe, expect, it } from "vitest";
 
 import {
+  buildDeleteSitesMissingQuery,
   buildNearbySitesQuery,
   buildOsmSitesUpsertQuery,
   buildSitesInBoundingBoxQuery,
@@ -58,6 +59,28 @@ describe("buildOsmSitesUpsertQuery", () => {
 
   it("rejects an empty batch", () => {
     expect(() => buildOsmSitesUpsertQuery([])).toThrow();
+  });
+});
+
+describe("buildDeleteSitesMissingQuery", () => {
+  it("deletes only the city's rows whose external id is outside the snapshot", () => {
+    const query = dialect.sqlToQuery(
+      buildDeleteSitesMissingQuery("minsk", ["node/1", "way/2"]),
+    );
+
+    expect(query.sql).toContain("DELETE FROM sites");
+    expect(query.sql).toContain("external_id != ALL");
+    expect(query.params).toEqual(["minsk", JSON.stringify(["node/1", "way/2"])]);
+    expect(query.sql).not.toContain("node/1");
+  });
+
+  it("rejects an empty snapshot: it would delete the whole city", () => {
+    expect(() => buildDeleteSitesMissingQuery("minsk", [])).toThrow();
+  });
+
+  it("rejects unsupported cities and malformed ids", () => {
+    expect(() => buildDeleteSitesMissingQuery("grodno", ["node/1"])).toThrow();
+    expect(() => buildDeleteSitesMissingQuery("minsk", ["not-an-id"])).toThrow();
   });
 });
 

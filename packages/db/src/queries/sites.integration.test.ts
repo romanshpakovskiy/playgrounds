@@ -5,6 +5,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 import * as schema from "../schema";
 import {
+  deleteSitesMissingFromSnapshot,
   findNearbySites,
   findSitesInBoundingBox,
   upsertOsmSites,
@@ -133,5 +134,37 @@ describePostgis("PostGIS sites queries", () => {
       limit: 50,
     });
     expect(filtered.map((site) => site.externalId)).toEqual(["node/1001"]);
+  });
+
+  it("removes only the rows missing from the snapshot and never on an empty one", async () => {
+    const database = getDatabase();
+    await upsertOsmSites(database, [center, nearby, farAway]);
+
+    const removed = await deleteSitesMissingFromSnapshot(database, "minsk", [
+      center.externalId,
+      nearby.externalId,
+    ]);
+    expect(removed).toBe(1);
+
+    const remaining = await findSitesInBoundingBox(database, {
+      west: 27.5,
+      south: 53.85,
+      east: 27.7,
+      north: 53.95,
+      limit: 50,
+    });
+    expect(remaining.map((site) => site.externalId).sort()).toEqual([
+      "node/1001",
+      "node/1002",
+    ]);
+
+    // Повторный запуск с тем же снимком ничего не удаляет; пустой снимок отклоняется.
+    expect(
+      await deleteSitesMissingFromSnapshot(database, "minsk", [
+        center.externalId,
+        nearby.externalId,
+      ]),
+    ).toBe(0);
+    await expect(deleteSitesMissingFromSnapshot(database, "minsk", [])).rejects.toThrow();
   });
 });

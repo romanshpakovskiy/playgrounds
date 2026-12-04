@@ -1,5 +1,5 @@
 export { runOsmEtl } from "./etl";
-export type { OsmEtlOptions } from "./etl";
+export type { OsmEtlOptions, OsmSaveResult } from "./etl";
 export { fetchOverpass } from "./fetch";
-export { normalizeOverpassElement } from "./normalize";
+export { isOutdoorTrainingSite, normalizeOverpassElement } from "./normalize";
 export { buildOverpassQuery } from "./overpass";

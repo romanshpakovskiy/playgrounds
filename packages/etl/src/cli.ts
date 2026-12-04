@@ -1,3 +1,4 @@
+import { closeDb } from "@playgrounds/db";
 import { config } from "dotenv";
 import { parseArgs } from "node:util";
 
@@ -27,9 +28,13 @@ const city = values.city ?? "minsk";
 try {
   const result = await runOsmEtl({ city, overpassUrl });
   console.log(
-    `Imported ${result.imported} sites from ${result.fetched} OSM elements for ${city}.`,
+    `Imported ${result.imported} sites (removed ${result.removed} stale) ` +
+      `from ${result.fetched} OSM elements for ${city}.`,
   );
 } catch (error) {
   console.error(error instanceof Error ? error.message : String(error));
   process.exitCode = 1;
+} finally {
+  // Без этого процесс висит на открытых соединениях пула.
+  await closeDb();
 }

@@ -2,6 +2,7 @@ export { closeDb, getDb } from "./connection";
 export type { Database, QueryExecutor } from "./connection";
 export { geographyPoint, parseGeographyPoint } from "./geography";
 export {
+  deleteSitesMissingFromSnapshot,
   findNearbySites,
   findSitesInBoundingBox,
   upsertOsmSites,

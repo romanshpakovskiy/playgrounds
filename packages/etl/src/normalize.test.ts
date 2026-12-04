@@ -1,7 +1,7 @@
 import type { OverpassElement } from "@playgrounds/shared";
 import { describe, expect, it } from "vitest";
 
-import { normalizeOverpassElement } from "./normalize";
+import { isOutdoorTrainingSite, normalizeOverpassElement } from "./normalize";
 
 const node: OverpassElement = {
   type: "node",
@@ -79,5 +79,66 @@ describe("normalizeOverpassElement", () => {
       equipment: [],
       sourceTags: element.tags,
     });
+  });
+});
+
+describe("equipment lists and synonyms", () => {
+  const withFitnessStation = (value: string): OverpassElement => ({
+    ...node,
+    tags: { leisure: "fitness_station", fitness_station: value },
+  });
+
+  it("splits semicolon lists in the fitness_station tag", () => {
+    expect(
+      normalizeOverpassElement(
+        withFitnessStation("horizontal_bar;parallel_bars;sit-up;"),
+        "minsk",
+      ).equipment,
+    ).toEqual(["pull_up_bar", "parallel_bars", "sit_up_bench"]);
+  });
+
+  it.each([
+    ["horizontal_ladder", "monkey_bars"],
+    [" Horizontal_Ladder ", "monkey_bars"],
+    ["stall_bars", "wall_bars"],
+    ["push-up", "dip_bars"],
+    ["situps", "sit_up_bench"],
+    ["брусья", "parallel_bars"],
+    ["Турник", "pull_up_bar"],
+    ["кольца", "rings"],
+  ])("recognises %j as %s", (value, expected) => {
+    expect(normalizeOverpassElement(withFitnessStation(value), "minsk").equipment).toEqual([
+      expected,
+    ]);
+  });
+
+  it("ignores unknown values and keeps the order of the tag", () => {
+    expect(
+      normalizeOverpassElement(withFitnessStation("stairs;vertical_bar;monkey_bars"), "minsk")
+        .equipment,
+    ).toEqual(["monkey_bars"]);
+  });
+});
+
+describe("isOutdoorTrainingSite", () => {
+  const cases: readonly [string, Record<string, string>, boolean][] = [
+    ["fitness station", { leisure: "fitness_station" }, true],
+    ["outdoor gym", { leisure: "outdoor_gym" }, true],
+    ["fitness station with a second leisure value", { leisure: "fitness_station;playground" }, true],
+    ["fitness station inside a building outline", { leisure: "fitness_station", building: "yes" }, true],
+    ["sport pitch for fitness", { leisure: "pitch", sport: "fitness" }, true],
+    ["workout ground without equipment tags", { leisure: "pitch", sport: "working_out" }, true],
+    ["fitness club", { leisure: "sports_centre", sport: "fitness", name: "Клуб" }, false],
+    ["sports hall", { leisure: "sports_hall", sport: "fitness" }, false],
+    ["fitness centre", { leisure: "fitness_centre", sport: "fitness" }, false],
+    ["stadium", { leisure: "stadium", sport: "fitness" }, false],
+    ["club mapped as a building", { building: "yes", sport: "fitness", club: "sport" }, false],
+    ["indoor object", { sport: "fitness", indoor: "yes" }, false],
+    ["park without a sport tag", { leisure: "park" }, false],
+    ["no tags", {}, false],
+  ];
+
+  it.each(cases)("%s", (_name, tags, expected) => {
+    expect(isOutdoorTrainingSite(tags)).toBe(expected);
   });
 });

@@ -23,6 +23,7 @@ export const messages = {
   "map.filter.rings": "Кольца",
   "map.filter.wall_bars": "Шведская стенка",
   "map.filter.dip_bars": "Брусья для отжиманий",
+  "map.filter.sit_up_bench": "Скамья для пресса",
   "map.popup.equipment": "Оборудование",
   "map.popup.noName": "Без названия",
   "map.attribution": "© OpenStreetMap contributors",

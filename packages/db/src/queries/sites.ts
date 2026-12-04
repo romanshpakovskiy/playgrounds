@@ -1,5 +1,6 @@
 import {
   bboxQuerySchema,
+  cityKeySchema,
   coordinateSchema,
   equipmentSchema,
   nearbyQuerySchema,
@@ -121,6 +122,37 @@ export const upsertOsmSites = async (
   }
 
   return batch.length;
+};
+
+/**
+ * Удаляет записи города, которых нет в снимке OSM: площадка исчезла из OSM или перестала
+ * проходить фильтр. Пустой снимок отклоняется — иначе удалился бы весь город.
+ */
+export const buildDeleteSitesMissingQuery = (
+  city: string,
+  externalIds: readonly string[],
+): SQL => {
+  const cityKey = cityKeySchema.parse(city);
+  const snapshot = z.array(osmExternalIdSchema).min(1).parse([...externalIds]);
+
+  return sql`
+    DELETE FROM sites
+    WHERE city = ${cityKey}
+      AND external_id != ALL(ARRAY(SELECT jsonb_array_elements_text(${JSON.stringify(snapshot)}::jsonb)))
+    RETURNING id
+  `;
+};
+
+/** Сколько записей удалил `buildDeleteSitesMissingQuery`. */
+export const deleteSitesMissingFromSnapshot = async (
+  executor: QueryExecutor,
+  city: string,
+  externalIds: readonly string[],
+): Promise<number> => {
+  const rows = await executor.execute(
+    buildDeleteSitesMissingQuery(city, externalIds),
+  );
+  return z.array(z.object({ id: z.uuid() })).parse(rows).length;
 };
 
 const bboxSiteRowSchema = z

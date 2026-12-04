@@ -9,7 +9,13 @@ describe("buildOverpassQuery", () => {
     expect(query).toContain("[out:json][timeout:60]");
     expect(query).toContain('["leisure"="fitness_station"]');
     expect(query).toContain('["leisure"="outdoor_gym"]');
-    expect(query).toContain('["sport"="fitness"]');
+    // Крытые leisure-значения отсеиваются уже в запросе; всё остальное с sport=fitness
+    // приходит и проверяется фильтром в нормализации (клуб может быть без leisure).
+    expect(query).toContain('["sport"~"^(fitness|working_out)$"]');
+    expect(query).toContain(
+      '["leisure"!~"^(fitness_centre|sports_centre|sports_hall|stadium)$"]',
+    );
+    expect(query).not.toContain('["leisure"!="fitness_centre"]');
     expect(query).toContain("(53.8,27.3,54,27.7)");
     expect(query).toContain("out center tags;");
   });
