@@ -4,7 +4,7 @@ title: Добавить миграцию и запросы PostGIS
 status: In Review
 assignee: []
 created_date: '2026-11-06T14:30:00Z'
-updated_date: '2026-11-06T15:25:00Z'
+updated_date: '2026-12-03T18:24:00Z'
 labels:
   - phase-0
   - data
@@ -40,6 +40,18 @@ ordinal: 3000
 <!-- SECTION:NOTES:BEGIN -->
 Ветка: phase-0/postgis-queries. TASK-2 находится In Review; продолжение явно запрошено пользователем.
 <!-- SECTION:NOTES:END -->
+
+## Comments
+
+<!-- COMMENTS:BEGIN -->
+created: 2026-12-03T18:24:00Z
+
+---
+
+Лист приёмки подготовлен 2026-12-03 в TASK-32: docs/acceptance.md, раздел TASK-3 — по каждому критерию подтверждение и что посмотреть вручную.
+
+---
+<!-- COMMENTS:END -->
 
 ## Final Summary
 

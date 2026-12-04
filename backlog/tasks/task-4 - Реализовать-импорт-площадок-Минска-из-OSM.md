@@ -4,7 +4,7 @@ title: Реализовать импорт площадок Минска из OS
 status: In Review
 assignee: []
 created_date: '2026-11-06T14:30:00Z'
-updated_date: '2026-11-06T18:38:00Z'
+updated_date: '2026-12-03T18:24:00Z'
 labels:
   - phase-0
   - data
@@ -40,6 +40,18 @@ ordinal: 4000
 <!-- SECTION:NOTES:BEGIN -->
 Ветка: phase-0/osm-etl. TASK-3 In Review; импорт использует уже реализованные upsertOsmSites.
 <!-- SECTION:NOTES:END -->
+
+## Comments
+
+<!-- COMMENTS:BEGIN -->
+created: 2026-12-03T18:24:00Z
+
+---
+
+Лист приёмки подготовлен 2026-12-03 в TASK-32: docs/acceptance.md, раздел TASK-4 — по каждому критерию подтверждение и что посмотреть вручную.
+
+---
+<!-- COMMENTS:END -->
 
 ## Final Summary
 

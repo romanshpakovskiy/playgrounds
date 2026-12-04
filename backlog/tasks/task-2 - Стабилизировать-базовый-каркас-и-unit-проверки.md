@@ -4,7 +4,7 @@ title: Стабилизировать базовый каркас и unit-про
 status: In Review
 assignee: []
 created_date: '2026-11-06T14:30:00Z'
-updated_date: '2026-11-06T15:10:00Z'
+updated_date: '2026-12-03T18:24:00Z'
 labels:
   - phase-0
   - foundation
@@ -38,6 +38,18 @@ ordinal: 2000
 <!-- SECTION:NOTES:BEGIN -->
 Ветка: phase-0/stabilize-scaffold. Основа включает коммит интеграции Backlog.md, чтобы задачи были доступны в репозитории.
 <!-- SECTION:NOTES:END -->
+
+## Comments
+
+<!-- COMMENTS:BEGIN -->
+created: 2026-12-03T18:24:00Z
+
+---
+
+Лист приёмки подготовлен 2026-12-03 в TASK-32: docs/acceptance.md, раздел TASK-2 — по каждому критерию подтверждение и что посмотреть вручную.
+
+---
+<!-- COMMENTS:END -->
 
 ## Final Summary
 

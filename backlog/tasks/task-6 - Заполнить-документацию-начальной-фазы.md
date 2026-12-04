@@ -33,6 +33,17 @@ ordinal: 6000
 1. Create README.md with installation and usage instructions. 2. Create docs/decisions/0001-stack.md with stack choice and coordinate rules. 3. Create docs/specs/0001-foundation.md with initial phase boundaries. 4. Verify all AC.
 <!-- SECTION:PLAN:END -->
 
+## Comments
+
+<!-- COMMENTS:BEGIN -->
+created: 2026-12-03T18:24:00Z
+
+---
+
+Лист приёмки подготовлен 2026-12-03 в TASK-32: docs/acceptance.md, раздел TASK-6 — по каждому критерию подтверждение и что посмотреть вручную.
+
+---
+<!-- COMMENTS:END -->
 
 ## Final Summary
 
