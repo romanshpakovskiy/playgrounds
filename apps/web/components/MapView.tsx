@@ -10,19 +10,7 @@ import { ResponsivePanel } from "./ResponsivePanel";
 import { SiteDetails } from "./SiteDetails";
 import { MapControls } from "./MapControls";
 
-/** Подложка — растровые тайлы OpenStreetMap (ADR 0002). */
-const rasterStyle: maplibregl.StyleSpecification = {
-  version: 8,
-  sources: {
-    osm: {
-      type: "raster",
-      tiles: ["https://tile.openstreetmap.org/{z}/{x}/{y}.png"],
-      tileSize: 256,
-      attribution: "© OpenStreetMap contributors",
-    },
-  },
-  layers: [{ id: "osm", type: "raster", source: "osm" }],
-};
+const vectorStyleUrl = "https://tiles.openfreemap.org/styles/liberty";
 
 type FetchState = "idle" | "loading" | "error" | "empty";
 
@@ -111,9 +99,11 @@ export default function MapView() {
       return;
     }
 
+    maplibregl.setWorkerUrl("/maplibre-gl-worker.js");
+
     const map = new maplibregl.Map({
       container: containerRef.current,
-      style: rasterStyle,
+      style: vectorStyleUrl,
       center: [CITIES.minsk.center.lon, CITIES.minsk.center.lat],
       zoom: 12,
       pitch: 45,

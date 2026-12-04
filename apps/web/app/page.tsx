@@ -12,6 +12,8 @@ export default function Page() {
             {messages["map.attribution"]}
           </a>
           {" — "}
+          {messages["map.openfreemap"]}
+          {" — "}
           {messages["map.license"]}
         </footer>
       </main>
