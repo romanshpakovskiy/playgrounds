@@ -116,10 +116,16 @@ export default function MapView() {
       style: rasterStyle,
       center: [CITIES.minsk.center.lon, CITIES.minsk.center.lat],
       zoom: 12,
+      pitch: 45,
       minZoom: 10,
       maxZoom: 18,
+      maxPitch: 85,
     });
     mapRef.current = map;
+    map.addControl(
+      new maplibregl.NavigationControl({ visualizePitch: true }),
+      "top-right",
+    );
 
     const scheduleFetch = () => {
       if (fetchTimerRef.current) {
@@ -134,18 +140,68 @@ export default function MapView() {
       map.addSource("sites", {
         type: "geojson",
         data: { type: "FeatureCollection", features: [] },
+        cluster: true,
+        clusterMaxZoom: 14,
+        clusterRadius: 40,
+      });
+
+      map.addLayer({
+        id: "sites-cluster",
+        type: "circle",
+        source: "sites",
+        filter: ["has", "point_count"],
+        paint: {
+          "circle-color": "#ff6b35",
+          "circle-radius": ["step", ["get", "point_count"], 18, 10, 24, 50, 32],
+          "circle-stroke-color": "#ffffff",
+          "circle-stroke-width": 2,
+        },
+      });
+
+      map.addLayer({
+        id: "sites-cluster-count",
+        type: "symbol",
+        source: "sites",
+        filter: ["has", "point_count"],
+        layout: {
+          "text-field": ["get", "point_count_abbreviated"],
+          "text-size": 13,
+        },
+        paint: {
+          "text-color": "#ffffff",
+        },
       });
 
       map.addLayer({
         id: "sites",
         type: "circle",
         source: "sites",
+        filter: ["!", ["has", "point_count"]],
         paint: {
           "circle-radius": 7,
           "circle-color": "#ff6b35",
           "circle-stroke-color": "#ffffff",
           "circle-stroke-width": 2,
         },
+      });
+
+      map.on("click", "sites-cluster", (event: maplibregl.MapLayerMouseEvent) => {
+        const feature = event.features?.[0];
+        const source = map.getSource("sites") as maplibregl.GeoJSONSource | undefined;
+        if (!feature || !source) {
+          return;
+        }
+
+        const geometry = feature.geometry as
+          | { type: "Point"; coordinates: [number, number] }
+          | undefined;
+        if (!geometry || geometry.type !== "Point") {
+          return;
+        }
+
+        void source.getClusterExpansionZoom(feature.id as number).then((zoom) => {
+          map.easeTo({ center: geometry.coordinates, zoom });
+        });
       });
 
       map.on("click", "sites", (event: maplibregl.MapLayerMouseEvent) => {

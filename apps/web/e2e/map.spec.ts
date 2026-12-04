@@ -1,0 +1,224 @@
+import { expect, test, type Page } from "@playwright/test";
+
+test.beforeEach(async ({}, testInfo) => {
+  testInfo.setTimeout(60_000);
+});
+
+test("map page renders canvas and OSM attribution", async ({ page }) => {
+  await page.goto("/");
+
+  await expect(page.locator("canvas")).toBeVisible();
+  await expect(page.locator("button.maplibregl-ctrl-zoom-in")).toBeVisible();
+  await expect(
+    page.getByRole("link", { name: /OpenStreetMap/ }).first(),
+  ).toBeVisible();
+});
+
+test("map loads sites from /api/sites/within", async ({ page }) => {
+  const withinResponse = page.waitForResponse(
+    (response) =>
+      response.url().includes("/api/sites/within") && response.status() === 200,
+  );
+
+  await page.goto("/");
+
+  const response = await withinResponse;
+  const body = await response.json();
+  expect(body.sites.length).toBeGreaterThan(0);
+});
+
+test("equipment filter sends an equipment query param", async ({ page }) => {
+  await page.goto("/");
+  await page.waitForResponse((response) =>
+    response.url().includes("/api/sites/within"),
+  );
+
+  const filterResponse = page.waitForResponse(
+    (response) =>
+      response.url().includes("equipment=pull_up_bar") &&
+      response.status() === 200,
+  );
+
+  await page.getByTestId("toggle-filters").click();
+  await page.getByRole("button", { name: /Турник/ }).click();
+  await filterResponse;
+});
+
+test("my location button is visible and has accessible name", async ({ page }) => {
+  await page.goto("/");
+  const btn = page.getByTestId("my-location");
+  await expect(btn).toBeVisible();
+  await expect(btn).toHaveAttribute("aria-label", "Моё местоположение");
+});
+
+test("filters button has accessible name", async ({ page }) => {
+  await page.goto("/");
+  const btn = page.getByTestId("toggle-filters");
+  await expect(btn).toBeVisible();
+  await expect(btn).toHaveAttribute("aria-label", "Фильтры");
+});
+
+/**
+ * Нажимает кнопку и возвращает текст системного диалога, который она открыла.
+ * Обработчик регистрируется до нажатия: пока диалог не закрыт, клик не завершается.
+ */
+async function clickAndReadDialog(page: Page, testId: string): Promise<string> {
+  const message = new Promise<string>((resolve) => {
+    page.once("dialog", (dialog) => {
+      resolve(dialog.message());
+      void dialog.dismiss();
+    });
+  });
+  await page.getByTestId(testId).click();
+  return message;
+}
+
+test("geolocation unsupported shows alert", async ({ page }) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, "geolocation", {
+      value: undefined,
+      configurable: true,
+    });
+  });
+
+  await page.goto("/");
+  const message = await clickAndReadDialog(page, "my-location");
+  expect(message).toContain("не поддерживается");
+});
+
+test("geolocation denied shows alert without logging coordinates", async ({ page }) => {
+  const logs: string[] = [];
+  page.on("console", (msg) => logs.push(`${msg.type()}: ${msg.text()}`));
+
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, "geolocation", {
+      value: {
+        getCurrentPosition: (
+          _success: PositionCallback,
+          error: PositionErrorCallback,
+        ) => error({ code: 1, message: "denied" } as GeolocationPositionError),
+        watchPosition: () => 0,
+        clearWatch: () => {},
+      },
+      configurable: true,
+    });
+  });
+
+  await page.goto("/");
+  const message = await clickAndReadDialog(page, "my-location");
+  expect(message).toContain("Не удалось получить");
+
+  // Координаты устройства не должны попадать в логи (приватность).
+  expect(logs.some((l) => l.includes("latitude") || l.includes("longitude"))).toBe(false);
+});
+
+test("geolocation success flies to device location", async ({ page }) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, "geolocation", {
+      value: {
+        getCurrentPosition: (success: PositionCallback) =>
+          success({
+            coords: {
+              latitude: 53.9,
+              longitude: 27.56,
+              accuracy: 10,
+              altitude: null,
+              altitudeAccuracy: null,
+              heading: null,
+              speed: null,
+            },
+            timestamp: Date.now(),
+          } as GeolocationPosition),
+        watchPosition: () => 0,
+        clearWatch: () => {},
+      },
+      configurable: true,
+    });
+  });
+
+  await page.goto("/");
+  await page.waitForResponse((response) =>
+    response.url().includes("/api/sites/within"),
+  );
+
+  // Клик не должен вызывать alert — геолокация успешна.
+  let dialogFired = false;
+  page.on("dialog", () => {
+    dialogFired = true;
+  });
+  await page.getByTestId("my-location").click();
+  await page.waitForTimeout(500);
+  expect(dialogFired).toBe(false);
+});
+
+test("map shows loading state on initial fetch", async ({ page }) => {
+  // Ответ API задерживаем: локально он приходит быстрее, чем индикатор успевает увидеть.
+  let releaseResponse: () => void = () => {};
+  const released = new Promise<void>((resolve) => {
+    releaseResponse = resolve;
+  });
+  await page.route("**/api/sites/within**", async (route) => {
+    await released;
+    await route.continue();
+  });
+
+  await page.goto("/");
+  // Карта делает первый запрос только после загрузки стиля с внешнего сервера — даём ей время.
+  await expect(page.getByTestId("map-status-loading")).toBeVisible({ timeout: 20_000 });
+
+  releaseResponse();
+  await expect(page.getByTestId("map-status-loading")).toHaveCount(0);
+  await expect(page.locator("canvas")).toBeVisible();
+});
+
+test("map shows empty state when no sites found", async ({ page }) => {
+  // Перехватываем API и возвращаем пустой массив.
+  await page.route("**/api/sites/within**", (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({ sites: [] }),
+    }),
+  );
+
+  await page.goto("/");
+  await expect(page.getByTestId("map-status-empty")).toBeVisible({ timeout: 10000 });
+});
+
+test("map shows error state when API fails", async ({ page }) => {
+  await page.route("**/api/sites/within**", (route) =>
+    route.fulfill({ status: 500 }),
+  );
+
+  await page.goto("/");
+  await expect(page.getByTestId("map-status-error")).toBeVisible({ timeout: 10000 });
+});
+
+test.describe("responsive viewports", () => {
+  for (const [name, viewport] of [
+    ["mobile-360x800", { width: 360, height: 800 }],
+    ["tablet-768x1024", { width: 768, height: 1024 }],
+    ["desktop-1440x900", { width: 1440, height: 900 }],
+  ] as const) {
+    test(`map fills screen without horizontal overflow at ${name}`, async ({ page }) => {
+      await page.setViewportSize(viewport);
+      await page.goto("/");
+
+      await expect(page.locator("canvas")).toBeVisible();
+
+      // Нет горизонтального overflow.
+      const scrollWidth = await page.evaluate(() => document.documentElement.scrollWidth);
+      const clientWidth = await page.evaluate(() => document.documentElement.clientWidth);
+      expect(scrollWidth).toBeLessThanOrEqual(clientWidth);
+
+      // Кнопки управления видимы и не перекрыты.
+      await expect(page.getByTestId("toggle-filters")).toBeVisible();
+      await expect(page.getByTestId("my-location")).toBeVisible();
+
+      // OSM-атрибуция доступна.
+      await expect(
+        page.getByRole("link", { name: /OpenStreetMap/ }).first(),
+      ).toBeVisible();
+    });
+  }
+});
