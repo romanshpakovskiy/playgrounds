@@ -13,9 +13,11 @@
     "build": "pnpm --filter @playgrounds/web build",
     "db:generate": "drizzle-kit generate --config packages/db/drizzle.config.ts",
     "db:migrate": "drizzle-kit migrate --config packages/db/drizzle.config.ts",
+    "db:seed": "tsx packages/db/src/seed.ts",
     "dev": "pnpm --filter @playgrounds/web dev",
     "etl:osm": "tsx packages/etl/src/cli.ts",
     "lint": "eslint .",
+    "start": "pnpm --filter @playgrounds/web start",
     "test": "pnpm --recursive --if-present test",
     "test:e2e": "pnpm --filter @playgrounds/web test:e2e",
     "typecheck": "pnpm --recursive --if-present typecheck"

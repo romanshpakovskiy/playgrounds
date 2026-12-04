@@ -1,7 +1,17 @@
 import { expect, test, type Page } from "@playwright/test";
 
-test.beforeEach(async ({}, testInfo) => {
+/**
+ * Тайлы, спрайты и шрифты не запрашиваем: проверки их не читают, а внешняя сеть
+ * замедляет тесты в разы. Документ стиля и описание источника остаются — по ним карта
+ * начинает загрузку.
+ */
+const MAP_ASSET = /\.(pbf|png|webp|jpe?g|gif|woff2?|ttf|otf)(\?|$)/;
+
+test.beforeEach(async ({ page }, testInfo) => {
   testInfo.setTimeout(60_000);
+  await page.route("https://tiles.openfreemap.org/**", (route) =>
+    MAP_ASSET.test(route.request().url()) ? route.abort() : route.continue(),
+  );
 });
 
 test("map page renders canvas and OSM attribution", async ({ page }) => {
@@ -163,7 +173,7 @@ test("map shows loading state on initial fetch", async ({ page }) => {
   });
 
   await page.goto("/");
-  // Карта делает первый запрос только после загрузки стиля с внешнего сервера — даём ей время.
+  // Карта делает первый запрос после загрузки документа стиля с внешнего сервера — даём ей время.
   await expect(page.getByTestId("map-status-loading")).toBeVisible({ timeout: 20_000 });
 
   releaseResponse();

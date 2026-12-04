@@ -12,7 +12,10 @@ import {
 } from "./sites";
 
 const databaseUrl = process.env.TEST_DATABASE_URL;
-const describePostgis = describe.runIf(Boolean(databaseUrl));
+// В CI интеграционные тесты обязательны: без базы они падают, а не пропускаются.
+const describePostgis = process.env.CI
+  ? describe
+  : describe.runIf(Boolean(databaseUrl));
 
 const center: OsmSiteInput = {
   externalId: "node/1001",
@@ -51,7 +54,9 @@ describePostgis("PostGIS sites queries", () => {
 
   beforeAll(() => {
     if (!databaseUrl) {
-      return;
+      throw new Error(
+        "TEST_DATABASE_URL is required: PostGIS integration tests are mandatory in CI.",
+      );
     }
     client = postgres(databaseUrl, { max: 1 });
     db = drizzle(client, { schema });
