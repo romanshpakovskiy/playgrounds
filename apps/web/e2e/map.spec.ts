@@ -1,16 +1,28 @@
 import { expect, test, type Page } from "@playwright/test";
 
 /**
- * Тайлы, спрайты и шрифты не запрашиваем: проверки их не читают, а внешняя сеть
- * замедляет тесты в разы. Документ стиля и описание источника остаются — по ним карта
- * начинает загрузку.
+ * Подложка карты в e2e — пустой стиль из этого файла: тайлы, спрайты и шрифты всё равно
+ * не проверяются, а карта грузится без внешней сети — быстро и одинаково на любой машине.
  */
-const MAP_ASSET = /\.(pbf|png|webp|jpe?g|gif|woff2?|ttf|otf)(\?|$)/;
+const MAP_STYLE = {
+  version: 8,
+  sources: {},
+  glyphs: "https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf",
+  layers: [
+    { id: "background", type: "background", paint: { "background-color": "#eef2f6" } },
+  ],
+};
 
 test.beforeEach(async ({ page }, testInfo) => {
   testInfo.setTimeout(60_000);
   await page.route("https://tiles.openfreemap.org/**", (route) =>
-    MAP_ASSET.test(route.request().url()) ? route.abort() : route.continue(),
+    route.request().url().includes("/styles/liberty")
+      ? route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify(MAP_STYLE),
+        })
+      : route.abort(),
   );
 });
 
@@ -173,7 +185,7 @@ test("map shows loading state on initial fetch", async ({ page }) => {
   });
 
   await page.goto("/");
-  // Карта делает первый запрос после загрузки документа стиля с внешнего сервера — даём ей время.
+  // Карта делает первый запрос после загрузки стиля.
   await expect(page.getByTestId("map-status-loading")).toBeVisible({ timeout: 20_000 });
 
   releaseResponse();
@@ -231,4 +243,72 @@ test.describe("responsive viewports", () => {
       ).toBeVisible();
     });
   }
+});
+
+test("marker click opens the site card", async ({ page }) => {
+  // Площадка без близких соседей: после «Моё местоположение» она окажется ровно в центре карты.
+  type NearbySite = {
+    externalId: string;
+    name: string | null;
+    location: { lon: number; lat: number };
+  };
+  const response = await page.request.get(
+    "/api/sites?lon=27.5615&lat=53.9045&radius=10000&limit=100",
+  );
+  const { sites } = (await response.json()) as { sites: NearbySite[] };
+  const site = sites.find((candidate) =>
+    sites.every((other) => {
+      if (other.externalId === candidate.externalId) {
+        return true;
+      }
+      const dy = (other.location.lat - candidate.location.lat) * 111_000;
+      const dx = (other.location.lon - candidate.location.lon) * 64_000;
+      return Math.hypot(dx, dy) > 40;
+    }),
+  );
+  expect(site).toBeDefined();
+  if (!site) {
+    return;
+  }
+
+  await page.addInitScript(
+    ([lon, lat]) => {
+      Object.defineProperty(navigator, "geolocation", {
+        value: {
+          getCurrentPosition: (success: PositionCallback) =>
+            success({
+              coords: { latitude: lat, longitude: lon, accuracy: 5 },
+              timestamp: Date.now(),
+            } as GeolocationPosition),
+          watchPosition: () => 0,
+          clearWatch: () => {},
+        },
+        configurable: true,
+      });
+    },
+    [site.location.lon, site.location.lat] as const,
+  );
+
+  await page.goto("/");
+  await page.waitForResponse((url) => url.url().includes("/api/sites/within"));
+
+  // Перелёт к «положению устройства» заканчивается новым запросом площадок.
+  const moved = page.waitForResponse(
+    (res) => res.url().includes("/api/sites/within") && res.url().includes("limit=200"),
+  );
+  await page.getByTestId("my-location").click();
+  await moved;
+  await page.waitForTimeout(400);
+
+  const canvas = page.locator("canvas.maplibregl-canvas").first();
+  const box = await canvas.boundingBox();
+  expect(box).not.toBeNull();
+  if (!box) {
+    return;
+  }
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+
+  await expect(
+    page.getByRole("heading", { name: site.name ?? "Без названия" }),
+  ).toBeVisible();
 });

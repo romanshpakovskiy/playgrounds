@@ -207,8 +207,13 @@ export default function MapView() {
           return;
         }
 
-        // Используем ref для актуальных sites — избегаем устаревшего захвата (stale closure).
-        const site = sitesRef.current.find((s) => s.externalId === feature.id);
+        // Идентификатор ищем в свойствах: строковые id GeoJSON-элементов в векторном слое
+        // не сохраняются (у всех элементов feature.id равен 0).
+        const externalId = feature.properties?.externalId;
+        const site =
+          typeof externalId === "string"
+            ? sitesRef.current.find((s) => s.externalId === externalId)
+            : undefined;
         if (!site) {
           return;
         }
@@ -270,12 +275,12 @@ export default function MapView() {
       type: "FeatureCollection",
       features: sites.map((site) => ({
         type: "Feature" as const,
-        id: site.externalId,
         geometry: {
           type: "Point" as const,
           coordinates: [site.location.lon, site.location.lat],
         },
         properties: {
+          externalId: site.externalId,
           name: site.name,
           equipment: site.equipment.join(", "),
         },
