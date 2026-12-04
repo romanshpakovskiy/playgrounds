@@ -4,7 +4,7 @@ title: R0.1 Зелёное дерево
 status: In Review
 assignee: []
 created_date: '2026-12-03T16:58:00Z'
-updated_date: '2026-12-03T18:16:00Z'
+updated_date: '2026-12-04T12:57:00Z'
 labels:
   - web
 milestone: m-0
@@ -38,6 +38,18 @@ ordinal: 29000
 <!-- SECTION:NOTES:BEGIN -->
 Роли architect, developer и critic выполняет основная сессия по их определениям в .zcode/agents: в сессии, открытой вне проекта, они не загружаются как агенты. Ветка pilot/pull-up-game до коммита в позиции 0.4.
 <!-- SECTION:NOTES:END -->
+
+## Comments
+
+<!-- COMMENTS:BEGIN -->
+created: 2026-12-04T12:57:00Z
+
+---
+
+Лист приёмки — docs/acceptance.md, раздел «TASK-29» (добавлен 2026-12-04).
+
+---
+<!-- COMMENTS:END -->
 
 ## Final Summary
 

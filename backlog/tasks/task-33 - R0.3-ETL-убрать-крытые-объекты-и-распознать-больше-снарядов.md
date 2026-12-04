@@ -4,7 +4,7 @@ title: 'R0.3 ETL: убрать крытые объекты и распознат
 status: In Review
 assignee: []
 created_date: '2026-12-03T18:29:00Z'
-updated_date: '2026-12-03T18:39:00Z'
+updated_date: '2026-12-04T12:57:00Z'
 labels:
   - data
   - etl
@@ -34,6 +34,18 @@ ordinal: 33000
 <!-- SECTION:PLAN:BEGIN -->
 1. Тесты (раньше кода): normalize.test.ts — списки через «;», синонимы, фильтр крытых объектов; overpass.test.ts — новый вид запроса; etl.test.ts — фильтрация и передача списка в удаление; db sites.test.ts и integration — удаление отсутствующих записей; shared index.test.ts — метка нового типа. 2. shared/equipment.ts: синонимы и тип sit_up_bench; i18n — метка. 3. etl: isOutdoorTrainingSite, разбор списков, запрос. 4. db: deleteSitesMissingFromSnapshot. 5. etl.ts: непустой снимок → транзакция upsert + delete. 6. Прогнать проверки, импорт дважды, посчитать шум и оборудование.
 <!-- SECTION:PLAN:END -->
+
+## Comments
+
+<!-- COMMENTS:BEGIN -->
+created: 2026-12-04T12:57:00Z
+
+---
+
+Лист приёмки — docs/acceptance.md, раздел «TASK-33».
+
+---
+<!-- COMMENTS:END -->
 
 ## Final Summary
 
