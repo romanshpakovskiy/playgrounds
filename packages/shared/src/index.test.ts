@@ -5,9 +5,12 @@ import {
   CITIES,
   EQUIPMENT_VALUES,
   FITNESS_STATION_EQUIPMENT,
+  bboxQuerySchema,
+  bboxSchema,
   cityKeySchema,
   coordinateSchema,
   defaultLocale,
+  equipmentFilterSchema,
   equipmentSchema,
   messages,
   nearbyQuerySchema,
@@ -15,6 +18,7 @@ import {
   osmSiteInputSchema,
   overpassResponseSchema,
   siteSchema,
+  siteSummarySchema,
   translate,
 } from "./index";
 
@@ -82,7 +86,29 @@ describe("i18n", () => {
     expect(messages["map.attribution"]).toContain("OpenStreetMap");
     expect(translate("app.pilot")).toBe(messages["app.pilot"]);
   });
+
+  it("provides loading, error, empty and geolocation user-facing strings", () => {
+    for (const key of [
+      "map.state.loading",
+      "map.state.error",
+      "map.state.empty",
+      "map.geolocation.unsupported",
+      "map.geolocation.denied",
+      "map.geolocation.reset",
+      "map.controls.filters",
+      "map.controls.myLocation",
+      "map.details.title",
+      "map.details.openInMaps",
+      "map.details.coordinates",
+      "map.details.empty",
+    ] as const) {
+      expect(typeof messages[key]).toBe("string");
+      expect(messages[key].length).toBeGreaterThan(0);
+    }
+  });
 });
+
+
 
 describe("boundary validation", () => {
   it("rejects non-finite coordinates and unknown fields", () => {
@@ -198,5 +224,77 @@ describe("site schemas", () => {
     expect(() =>
       osmSiteInputSchema.parse({ ...input, sourceTags: { leisure: 42 } }),
     ).toThrow();
+  });
+
+  it("validates a site summary without distanceMeters", () => {
+    const summary = {
+      id: "123e4567-e89b-42d3-a456-426614174000",
+      externalId: "node/1",
+      city: "minsk",
+      name: null,
+      location,
+      equipment: ["pull_up_bar"],
+    };
+
+    expect(siteSummarySchema.parse(summary)).toEqual(summary);
+    expect(() =>
+      siteSummarySchema.parse({ ...summary, distanceMeters: 0 }),
+    ).toThrow();
+  });
+});
+
+describe("bbox schemas", () => {
+  const bbox = { west: "27.3", south: "53.8", east: "27.7", north: "54" };
+
+  it("coerces URL parameters and keeps (lon, lat) field names", () => {
+    expect(bboxSchema.parse(bbox)).toEqual({
+      west: 27.3,
+      south: 53.8,
+      east: 27.7,
+      north: 54,
+    });
+  });
+
+  it("rejects inverted or missing bounds", () => {
+    expect(() => bboxSchema.parse({ ...bbox, west: "27.7", east: "27.3" })).toThrow();
+    expect(() => bboxSchema.parse({ ...bbox, south: "54", north: "53.8" })).toThrow();
+    expect(() => bboxSchema.parse({ south: "53.8", east: "27.7", north: "54" })).toThrow();
+  });
+
+  it("parses equipment filter, limit and defaults in bboxQuerySchema", () => {
+    expect(
+      bboxQuerySchema.parse({
+        ...bbox,
+        equipment: "pull_up_bar,parallel_bars",
+      }),
+    ).toEqual({
+      west: 27.3,
+      south: 53.8,
+      east: 27.7,
+      north: 54,
+      equipment: ["pull_up_bar", "parallel_bars"],
+      limit: 200,
+    });
+  });
+
+  it("treats empty equipment as no filter and rejects unknown equipment", () => {
+    expect(bboxQuerySchema.parse({ ...bbox, equipment: "" }).equipment).toBeUndefined();
+    expect(() =>
+      bboxQuerySchema.parse({ ...bbox, equipment: "unknown" }),
+    ).toThrow();
+  });
+
+  it("rejects excessive limit", () => {
+    expect(() =>
+      bboxQuerySchema.parse({ ...bbox, limit: "501" }),
+    ).toThrow();
+  });
+
+  it("equipmentFilterSchema accepts declared values only", () => {
+    expect(equipmentFilterSchema.parse(["pull_up_bar", "rings"])).toEqual([
+      "pull_up_bar",
+      "rings",
+    ]);
+    expect(() => equipmentFilterSchema.parse(["unknown"])).toThrow();
   });
 });
