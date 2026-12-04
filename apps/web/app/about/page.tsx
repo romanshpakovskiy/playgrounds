@@ -1,6 +1,8 @@
 import { findNearbySites, getDb } from "@playgrounds/db";
 import { CITIES, messages } from "@playgrounds/shared";
 
+import { GameLink } from "../game/GameLink";
+
 export const dynamic = "force-dynamic";
 
 export default async function AboutPage() {
@@ -18,6 +20,10 @@ export default async function AboutPage() {
       <p>{messages["app.pilot"]}</p>
       <p>{messages["app.description"]}</p>
       <p>{messages["app.phase"]}</p>
+
+      <p>
+        <GameLink />
+      </p>
 
       <h2>{messages["app.sitesHeading"]}</h2>
       {sites.length === 0 ? (

@@ -40,9 +40,45 @@ export const messages = {
   "map.geolocation.unsupported": "Геолокация не поддерживается браузером",
   "map.geolocation.denied": "Не удалось получить ваше местоположение",
   "map.geolocation.reset": "Сбросить",
+  "game.title": "Подтягивания",
+  "game.description":
+    "Мини-игра: подтяни человечка на турнике как можно больше раз.",
+  "game.howToPlay":
+    "Нажми на сцену или на пробел, чтобы подтянуться. Нажатие до конца движения — сбой: минус единица хвата.",
+  "game.backToMap": "← На карту",
+  "game.hint.start": "Кликни, чтобы подтянуться",
+  "game.scene.label": "Сцена с турником: нажмите, чтобы человечек подтянулся",
+  "game.score.label": "Подтягиваний",
+  "game.score.value": "Подтягиваний: {count}",
+  "game.grip.label": "Хват",
+  "game.grip.value": "Хват: {grip} из {total}",
+  "game.best.label": "Рекорд",
+  "game.best.value": "Рекорд: {count}",
+  "game.stumble.text": "Сбой!",
+  "game.stumble.announcement": "Сбой! {grip}",
+  "game.roundOver.title": "Раунд окончен",
+  "game.roundOver.announcement": "Сорвался! Раунд окончен. {score}.",
+  "game.roundOver.announcementNewBest": "Сорвался! Раунд окончен. {score}. Новый рекорд!",
+  "game.roundOver.newBest": "Новый рекорд!",
+  "game.roundOver.restart": "Ещё раз",
+  "game.link.play": "Играть",
+  "game.link.full": "Играть в «Подтягивания»",
 } as const;
 
 export type MessageKey = keyof typeof messages;
 
 export const translate = (key: MessageKey): string => messages[key];
 
+/** Параметры подстановки: имя в фигурных скобках → значение. */
+export type MessageParams = Readonly<Record<string, string | number>>;
+
+/**
+ * Сообщение с подставленными параметрами:
+ * formatMessage("game.grip.value", { grip: 2, total: 3 }) → "Хват: 2 из 3".
+ * Параметр, которого не передали, остаётся плейсхолдером — так ошибку видно в интерфейсе.
+ */
+export const formatMessage = (key: MessageKey, params: MessageParams): string =>
+  messages[key].replace(/\{(\w+)\}/g, (placeholder: string, name: string) => {
+    const value = params[name];
+    return value === undefined ? placeholder : String(value);
+  });

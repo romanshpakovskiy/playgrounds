@@ -1,0 +1,45 @@
+/*
+ * Ссылка на игру. На главной она стоит рядом с заголовком поверх карты, поэтому
+ * тянется на прозрачном фоне с теми же стеклом и тенью, что и у плашки заголовка.
+ */
+.link {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  min-height: 40px;
+  box-sizing: border-box;
+  padding: 4px 14px;
+  border: 1px solid ButtonBorder;
+  border-radius: 8px;
+  background: Canvas;
+  background: color-mix(in srgb, Canvas 82%, transparent);
+  backdrop-filter: blur(4px);
+  color: LinkText;
+  font-size: 0.875rem;
+  font-weight: 600;
+  line-height: 1.4;
+  text-decoration: none;
+  white-space: nowrap;
+  box-shadow: 0 2px 8px rgb(0 0 0 / 0.1);
+  /* Родительский ряд не перехватывает события карты — ссылка перехватывает сама. */
+  pointer-events: auto;
+}
+
+.link:hover {
+  text-decoration: underline;
+}
+
+.link:focus-visible {
+  outline: 2px solid AccentColor;
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .link {
+    transition: background-color 160ms ease-out;
+  }
+
+  .link:hover {
+    background: color-mix(in srgb, Canvas 96%, transparent);
+  }
+}

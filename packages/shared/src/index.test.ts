@@ -12,6 +12,7 @@ import {
   defaultLocale,
   equipmentFilterSchema,
   equipmentSchema,
+  formatMessage,
   messages,
   nearbyQuerySchema,
   osmExternalIdSchema,
@@ -108,7 +109,72 @@ describe("i18n", () => {
   });
 });
 
+describe("game i18n", () => {
+  it("provides every user-facing string of the pull-up game in Russian", () => {
+    for (const key of [
+      "game.title",
+      "game.description",
+      "game.howToPlay",
+      "game.backToMap",
+      "game.hint.start",
+      "game.scene.label",
+      "game.score.label",
+      "game.score.value",
+      "game.grip.label",
+      "game.grip.value",
+      "game.best.label",
+      "game.best.value",
+      "game.stumble.text",
+      "game.stumble.announcement",
+      "game.roundOver.title",
+      "game.roundOver.announcement",
+      "game.roundOver.announcementNewBest",
+      "game.roundOver.newBest",
+      "game.roundOver.restart",
+      "game.link.play",
+      "game.link.full",
+    ] as const) {
+      expect(messages[key].length).toBeGreaterThan(0);
+      // Пользовательские строки — на русском: в каждой есть кириллица.
+      expect(messages[key]).toMatch(/[а-яё]/i);
+    }
+  });
 
+  it("names the controls the way the game rules do", () => {
+    expect(messages["game.hint.start"]).toBe("Кликни, чтобы подтянуться");
+    expect(messages["game.roundOver.newBest"]).toBe("Новый рекорд!");
+    expect(messages["game.roundOver.restart"]).toBe("Ещё раз");
+    expect(messages["game.score.label"]).toBe("Подтягиваний");
+    expect(messages["game.grip.label"]).toBe("Хват");
+    expect(messages["game.best.label"]).toBe("Рекорд");
+  });
+
+  it("keeps the compact link label inside the full one for voice control", () => {
+    expect(messages["game.link.full"]).toContain(messages["game.link.play"]);
+  });
+});
+
+describe("formatMessage", () => {
+  it("substitutes numbers and strings into placeholders", () => {
+    expect(formatMessage("game.grip.value", { grip: 2, total: 3 })).toBe("Хват: 2 из 3");
+    expect(formatMessage("game.score.value", { count: 12 })).toBe("Подтягиваний: 12");
+    expect(
+      formatMessage("game.stumble.announcement", {
+        grip: formatMessage("game.grip.value", { grip: 1, total: 3 }),
+      }),
+    ).toBe("Сбой! Хват: 1 из 3");
+  });
+
+  it("returns a message without placeholders untouched", () => {
+    expect(formatMessage("game.roundOver.restart", {})).toBe(messages["game.roundOver.restart"]);
+    expect(translate("game.title")).toBe(formatMessage("game.title", {}));
+  });
+
+  it("leaves a placeholder in place when its parameter is missing", () => {
+    expect(formatMessage("game.score.value", {})).toBe("Подтягиваний: {count}");
+    expect(formatMessage("game.grip.value", { grip: 2 })).toBe("Хват: 2 из {total}");
+  });
+});
 
 describe("boundary validation", () => {
   it("rejects non-finite coordinates and unknown fields", () => {
