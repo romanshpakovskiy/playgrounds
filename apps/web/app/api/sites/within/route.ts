@@ -26,7 +26,13 @@ export async function handleSitesWithinGet(
     });
   }
 
-  const sites = await finder(result.data);
+  let sites: SiteSummary[];
+  try {
+    sites = await finder(result.data);
+  } catch {
+    // В тексте ошибки может быть адрес базы — наружу отдаём только код.
+    return Response.json({ error: "database_unavailable" }, { status: 503 });
+  }
   return new Response(JSON.stringify({ sites }), {
     status: 200,
     headers: { "Content-Type": "application/json" },

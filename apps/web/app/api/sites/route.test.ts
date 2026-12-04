@@ -50,12 +50,27 @@ describe("GET /api/sites", () => {
 
     const response = await handleSitesGet(
       new Request(
-        "http://127.0.0.1:3000/api/sites?lon=27.5&lat=53.9&radius=100000",
+          "http://127.0.0.1:3000/api/sites?lon=27.5&lat=53.9&radius=100000",
       ),
       finder,
     );
 
     expect(response.status).toBe(400);
     expect(finder).not.toHaveBeenCalled();
+  });
+
+  it("answers 503 with a bare error when the database is unavailable", async () => {
+    const finder = vi.fn<(query: NearbyQuery) => Promise<Site[]>>();
+    finder.mockRejectedValue(
+      new Error("connect ECONNREFUSED postgres://pullup:secret@db:5432/playgrounds"),
+    );
+
+    const response = await handleSitesGet(new Request(validUrl), finder);
+    const body = await response.text();
+
+    expect(response.status).toBe(503);
+    expect(JSON.parse(body)).toEqual({ error: "database_unavailable" });
+    expect(body).not.toContain("secret");
+    expect(body).not.toContain("ECONNREFUSED");
   });
 });

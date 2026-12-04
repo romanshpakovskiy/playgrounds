@@ -1,6 +1,7 @@
 export { closeDb, getDb } from "./connection";
 export type { Database, QueryExecutor } from "./connection";
 export { geographyPoint, parseGeographyPoint } from "./geography";
+export { checkDatabaseHealth } from "./queries/health";
 export {
   deleteSitesMissingFromSnapshot,
   findNearbySites,
