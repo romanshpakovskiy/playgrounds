@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 
-test("home page shows the Minsk pilot and OSM attribution", async ({ page }) => {
-  await page.goto("/");
+test("about page shows the Minsk pilot and OSM attribution", async ({ page }) => {
+  await page.goto("/about");
 
   await expect(page.getByRole("heading", { name: "Playgrounds" })).toBeVisible();
   await expect(page.getByText("Пилотный город — Минск")).toBeVisible();
@@ -13,8 +13,8 @@ test("home page shows the Minsk pilot and OSM attribution", async ({ page }) => 
   );
 });
 
-test("home page lists nearby sites from PostGIS", async ({ page }) => {
-  await page.goto("/");
+test("about page lists nearby sites from PostGIS", async ({ page }) => {
+  await page.goto("/about");
 
   await expect(page.locator('[data-testid="site"]').first()).toBeVisible();
 });

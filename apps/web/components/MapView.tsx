@@ -1,0 +1,354 @@
+"use client";
+
+import { CITIES, type Equipment, type SiteSummary, messages } from "@playgrounds/shared";
+import * as maplibregl from "maplibre-gl";
+import "maplibre-gl/dist/maplibre-gl.css";
+import { useCallback, useEffect, useRef, useState } from "react";
+
+import { EquipmentFilter } from "./EquipmentFilter";
+import { ResponsivePanel } from "./ResponsivePanel";
+import { SiteDetails } from "./SiteDetails";
+import { MapControls } from "./MapControls";
+
+/** Подложка — растровые тайлы OpenStreetMap (ADR 0002). */
+const rasterStyle: maplibregl.StyleSpecification = {
+  version: 8,
+  sources: {
+    osm: {
+      type: "raster",
+      tiles: ["https://tile.openstreetmap.org/{z}/{x}/{y}.png"],
+      tileSize: 256,
+      attribution: "© OpenStreetMap contributors",
+    },
+  },
+  layers: [{ id: "osm", type: "raster", source: "osm" }],
+};
+
+type FetchState = "idle" | "loading" | "error" | "empty";
+
+const escapeHtml = (value: string): string =>
+  value.replace(
+    /[&<>"']/g,
+    (char) =>
+      ({
+        "&": "&amp;",
+        "<": "&lt;",
+        ">": "&gt;",
+        '"': "&quot;",
+        "'": "&#39;",
+      })[char] ?? char,
+  );
+
+export default function MapView() {
+  const containerRef = useRef<HTMLDivElement>(null);
+  const mapRef = useRef<maplibregl.Map | null>(null);
+  const equipmentRef = useRef<Equipment[]>([]);
+  const sitesRef = useRef<SiteSummary[]>([]);
+  const fetchTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [sites, setSites] = useState<SiteSummary[]>([]);
+  const [equipment, setEquipment] = useState<Equipment[]>([]);
+  const [activePanel, setActivePanel] = useState<"filters" | "details" | null>(null);
+  const [selectedSite, setSelectedSite] = useState<SiteSummary | null>(null);
+  const [isMobile, setIsMobile] = useState(false);
+  const [fetchState, setFetchState] = useState<FetchState>("idle");
+
+  useEffect(() => {
+    sitesRef.current = sites;
+  }, [sites]);
+
+  useEffect(() => {
+    const handleResize = () => setIsMobile(window.innerWidth < 768);
+    handleResize();
+    window.addEventListener("resize", handleResize);
+    return () => window.removeEventListener("resize", handleResize);
+  }, []);
+
+  const fetchSites = useCallback(async () => {
+    const map = mapRef.current;
+    if (!map) {
+      return;
+    }
+
+    setFetchState("loading");
+
+    const bounds = map.getBounds();
+    const params = new URLSearchParams({
+      west: bounds.getWest().toFixed(4),
+      south: bounds.getSouth().toFixed(4),
+      east: bounds.getEast().toFixed(4),
+      north: bounds.getNorth().toFixed(4),
+      limit: "200",
+    });
+
+    if (equipmentRef.current.length > 0) {
+      params.set("equipment", equipmentRef.current.join(","));
+    }
+
+    try {
+      const response = await fetch(`/api/sites/within?${params.toString()}`);
+      if (!response.ok) {
+        setFetchState("error");
+        return;
+      }
+
+      const data = (await response.json()) as { sites: SiteSummary[] };
+      setSites(data.sites);
+      setFetchState(data.sites.length === 0 ? "empty" : "idle");
+    } catch {
+      setFetchState("error");
+    }
+  }, []);
+
+  useEffect(() => {
+    equipmentRef.current = equipment;
+    if (mapRef.current) {
+      void fetchSites();
+    }
+  }, [equipment, fetchSites]);
+
+  useEffect(() => {
+    if (!containerRef.current || mapRef.current) {
+      return;
+    }
+
+    const map = new maplibregl.Map({
+      container: containerRef.current,
+      style: rasterStyle,
+      center: [CITIES.minsk.center.lon, CITIES.minsk.center.lat],
+      zoom: 12,
+      minZoom: 10,
+      maxZoom: 18,
+    });
+    mapRef.current = map;
+
+    const scheduleFetch = () => {
+      if (fetchTimerRef.current) {
+        clearTimeout(fetchTimerRef.current);
+      }
+      fetchTimerRef.current = setTimeout(() => {
+        void fetchSites();
+      }, 300);
+    };
+
+    map.on("load", () => {
+      map.addSource("sites", {
+        type: "geojson",
+        data: { type: "FeatureCollection", features: [] },
+      });
+
+      map.addLayer({
+        id: "sites",
+        type: "circle",
+        source: "sites",
+        paint: {
+          "circle-radius": 7,
+          "circle-color": "#ff6b35",
+          "circle-stroke-color": "#ffffff",
+          "circle-stroke-width": 2,
+        },
+      });
+
+      map.on("click", "sites", (event: maplibregl.MapLayerMouseEvent) => {
+        const feature = event.features?.[0];
+        if (!feature) {
+          return;
+        }
+
+        const geometry = feature.geometry as
+          | { type: "Point"; coordinates: [number, number] }
+          | undefined;
+        if (!geometry || geometry.type !== "Point") {
+          return;
+        }
+
+        // Используем ref для актуальных sites — избегаем устаревшего захвата (stale closure).
+        const site = sitesRef.current.find((s) => s.externalId === feature.id);
+        if (!site) {
+          return;
+        }
+
+        // Переводим технические ключи оборудования в человекочитаемые названия
+        const readableEquipment = site.equipment
+          .map(
+            (eq) =>
+              messages[`map.filter.${eq}` as keyof typeof messages] || eq,
+          )
+          .join(", ");
+
+        // Быстрый попап для мгновенной идентификации
+        new maplibregl.Popup({ closeButton: false, closeOnClick: true })
+          .setLngLat(geometry.coordinates)
+          .setHTML(
+            `<div style="font-size: 0.9rem">
+              <strong style="display: block">${escapeHtml(site.name || messages["map.popup.noName"])}</strong>
+              <span style="opacity: 0.8">${escapeHtml(readableEquipment || "—")}</span>
+            </div>`,
+          )
+          .addTo(map);
+
+        setSelectedSite(site);
+        setActivePanel("details");
+      });
+
+      map.on("moveend", scheduleFetch);
+      void fetchSites();
+    });
+
+    return () => {
+      if (fetchTimerRef.current) {
+        clearTimeout(fetchTimerRef.current);
+      }
+      map.remove();
+      mapRef.current = null;
+    };
+  }, [fetchSites]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    const source = map?.getSource("sites") as maplibregl.GeoJSONSource | undefined;
+    if (!map || !source) {
+      return;
+    }
+
+    source.setData({
+      type: "FeatureCollection",
+      features: sites.map((site) => ({
+        type: "Feature" as const,
+        id: site.externalId,
+        geometry: {
+          type: "Point" as const,
+          coordinates: [site.location.lon, site.location.lat],
+        },
+        properties: {
+          name: site.name,
+          equipment: site.equipment.join(", "),
+        },
+      })),
+    });
+  }, [sites]);
+
+  const handleMyLocation = () => {
+    if (!navigator.geolocation) {
+      alert(messages["map.geolocation.unsupported"]);
+      return;
+    }
+
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        const { longitude, latitude } = pos.coords;
+        mapRef.current?.flyTo({
+          center: [longitude, latitude],
+          zoom: 15,
+        });
+      },
+      () => {
+        // Координаты не логируем (приватность). Сообщение единое для denied/failed.
+        alert(messages["map.geolocation.denied"]);
+      },
+      { enableHighAccuracy: true },
+    );
+  };
+
+  return (
+    <div style={{ position: "relative", width: "100vw", height: "100vh" }}>
+      <div ref={containerRef} style={{ width: "100%", height: "100%" }} data-testid="map" />
+
+      <MapControls
+        onMyLocation={handleMyLocation}
+        onToggleFilters={() => setActivePanel(activePanel === "filters" ? null : "filters")}
+      />
+
+      {fetchState === "loading" && (
+        <div
+          data-testid="map-status-loading"
+          role="status"
+          aria-live="polite"
+          style={{
+            position: "absolute",
+            top: "4.5rem",
+            left: "50%",
+            transform: "translateX(-50%)",
+            backgroundColor: "rgba(255,255,255,0.9)",
+            padding: "0.5rem 1rem",
+            borderRadius: "20px",
+            fontSize: "0.85rem",
+            boxShadow: "0 2px 8px rgba(0,0,0,0.1)",
+            zIndex: 15,
+          }}
+        >
+          {messages["map.state.loading"]}
+        </div>
+      )}
+
+      {fetchState === "error" && (
+        <div
+          data-testid="map-status-error"
+          role="alert"
+          style={{
+            position: "absolute",
+            top: "4.5rem",
+            left: "50%",
+            transform: "translateX(-50%)",
+            backgroundColor: "rgba(255,235,235,0.95)",
+            color: "#c0392b",
+            padding: "0.5rem 1rem",
+            borderRadius: "20px",
+            fontSize: "0.85rem",
+            boxShadow: "0 2px 8px rgba(0,0,0,0.1)",
+            zIndex: 15,
+          }}
+        >
+          {messages["map.state.error"]}
+        </div>
+      )}
+
+      {fetchState === "empty" && (
+        <div
+          data-testid="map-status-empty"
+          role="status"
+          style={{
+            position: "absolute",
+            top: "4.5rem",
+            left: "50%",
+            transform: "translateX(-50%)",
+            backgroundColor: "rgba(255,255,255,0.9)",
+            padding: "0.5rem 1rem",
+            borderRadius: "20px",
+            fontSize: "0.85rem",
+            boxShadow: "0 2px 8px rgba(0,0,0,0.1)",
+            zIndex: 15,
+            maxWidth: "80vw",
+            textAlign: "center",
+          }}
+        >
+          {messages["map.state.empty"]}
+        </div>
+      )}
+
+      <ResponsivePanel
+        mode={isMobile ? "mobile" : "desktop"}
+        isOpen={activePanel === "filters"}
+        onClose={() => setActivePanel(null)}
+        title={messages["map.filter.title"]}
+      >
+        <EquipmentFilter selected={equipment} onChange={setEquipment} />
+      </ResponsivePanel>
+
+      <ResponsivePanel
+        mode={isMobile ? "mobile" : "desktop"}
+        isOpen={activePanel === "details"}
+        onClose={() => {
+          setActivePanel(null);
+          setSelectedSite(null);
+        }}
+        title={messages["map.details.title"]}
+      >
+        {selectedSite ? (
+          <SiteDetails site={selectedSite} />
+        ) : (
+          <p style={{ opacity: 0.7 }}>{messages["map.details.empty"]}</p>
+        )}
+      </ResponsivePanel>
+    </div>
+  );
+}

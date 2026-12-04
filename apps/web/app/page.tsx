@@ -1,60 +1,20 @@
-import { findNearbySites, getDb } from "@playgrounds/db";
-import { CITIES, messages } from "@playgrounds/shared";
+import { MapClient } from "@/components/MapClient";
+import { messages } from "@playgrounds/shared";
 
-export const dynamic = "force-dynamic";
-
-export default async function Page() {
-  const center = CITIES.minsk.center;
-  const sites = await findNearbySites(getDb(), {
-    lon: center.lon,
-    lat: center.lat,
-    radius: 10_000,
-    limit: 10,
-  });
-
+export default function Page() {
   return (
-    <main>
-      <h1>{messages["app.title"]}</h1>
-      <p>{messages["app.pilot"]}</p>
-      <p>{messages["app.description"]}</p>
-      <p>{messages["app.phase"]}</p>
-
-      <h2>{messages["app.sitesHeading"]}</h2>
-      {sites.length === 0 ? (
-        <p>{messages["app.empty"]}</p>
-      ) : (
-        <ul data-testid="sites">
-          {sites.map((site) => (
-            <li key={site.id} data-testid="site">
-              <h3>{site.name ?? messages["app.noName"]}</h3>
-              <p>
-                {messages["app.equipmentLabel"]}:{" "}
-                {site.equipment.join(", ") || "—"}
-              </p>
-              <p>
-                {messages["app.distanceLabel"]}:{" "}
-                {Math.round(site.distanceMeters)} {messages["app.meters"]}
-              </p>
-            </li>
-          ))}
-        </ul>
-      )}
-
-      <p>
-        <a
-          href={`/api/sites?lon=${center.lon}&lat=${center.lat}&radius=10000&limit=10`}
-        >
-          {messages["app.apiLink"]}
-        </a>
-      </p>
-
-      <footer>
-        <a href="https://www.openstreetmap.org/copyright" rel="license">
-          {messages["map.attribution"]}
-        </a>
-        {" — "}
-        {messages["map.license"]}
-      </footer>
-    </main>
+    <div className="app-shell">
+      <main style={{ width: "100%", height: "100%", position: "relative" }}>
+        <h1 className="page-title">{messages["map.title"]}</h1>
+        <MapClient />
+        <footer>
+          <a href="https://www.openstreetmap.org/copyright" rel="license">
+            {messages["map.attribution"]}
+          </a>
+          {" — "}
+          {messages["map.license"]}
+        </footer>
+      </main>
+    </div>
   );
 }

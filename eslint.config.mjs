@@ -21,5 +21,6 @@ export default defineConfig([
     "**/test-results/**",
     "**/next-env.d.ts",
     "**/*.tsbuildinfo",
+    "**/apps/web/public/maplibre-gl-worker.js",
   ]),
 ]);
