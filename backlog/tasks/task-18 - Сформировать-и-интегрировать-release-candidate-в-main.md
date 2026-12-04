@@ -4,7 +4,7 @@ title: Сформировать и интегрировать release candidate 
 status: In Progress
 assignee: []
 created_date: '2026-11-19T21:22:00Z'
-updated_date: '2026-12-03T18:50:00Z'
+updated_date: '2026-12-03T18:51:00Z'
 labels:
   - release
   - web
@@ -46,3 +46,15 @@ ordinal: 18000
 <!-- SECTION:NOTES:BEGIN -->
 Ветка pilot/pull-up-game. 2026-12-03: по слову пользователя («подтверждаю, коммить») сделан локальный коммит всего состояния (роадмап, позиция 0.4). Удалённый репозиторий и release PR ждут аккаунта GitHub; gh CLI не установлен.
 <!-- SECTION:NOTES:END -->
+
+## Comments
+
+<!-- COMMENTS:BEGIN -->
+created: 2026-12-03T18:51:00Z
+
+---
+
+2026-12-03: локальные коммиты на pilot/pull-up-game — 25de327 (правила проекта, роли, README), 8064111 (ADR, спецификации, роадмап, листы приёмки, дизайн персонажа), f5522d3 (карта, игра-пилот, импорт OSM, задачи TASK-1…33 и веха фазы 0). Дерево чистое; git diff --check зелёный; секретов и .env в коммитах нет. Осталось: удалённый репозиторий GitHub, защита main, push, release PR, зелёный CI (TASK-17), слив.
+
+---
+<!-- COMMENTS:END -->
