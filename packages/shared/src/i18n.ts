@@ -35,6 +35,7 @@ export const messages = {
   "map.popup.noName": "Без названия",
   "map.attribution": "© OpenStreetMap contributors",
   "map.openfreemap": "OpenFreeMap",
+  "map.openmaptiles": "© OpenMapTiles",
   "map.license": "Лицензия ODbL",
   "map.controls.filters": "Фильтры",
   "map.controls.myLocation": "Моё местоположение",

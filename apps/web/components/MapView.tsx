@@ -134,6 +134,7 @@ export default function MapView() {
       minZoom: 10,
       maxZoom: 18,
       maxPitch: 85,
+      attributionControl: false,
     });
     mapRef.current = map;
     map.addControl(
@@ -344,6 +345,8 @@ export default function MapView() {
     );
   };
 
+  const sidePanelOpen = activePanel !== null && !isMobile;
+
   return (
     <div style={{ position: "relative", width: "100vw", height: "100vh" }}>
       {/*
@@ -356,8 +359,8 @@ export default function MapView() {
         style={{
           position: "absolute",
           top: "1rem",
-          left: activePanel && !isMobile ? `${SIDE_PANEL_WIDTH + 16}px` : "1rem",
-          right: activePanel && !isMobile ? "3.5rem" : "1rem",
+          left: sidePanelOpen ? `${SIDE_PANEL_WIDTH + 16}px` : "1rem",
+          right: sidePanelOpen ? "3.5rem" : "1rem",
           zIndex: 10,
           display: "flex",
           flexWrap: "wrap",
@@ -479,6 +482,38 @@ export default function MapView() {
           <p style={{ opacity: 0.7 }}>{messages["map.details.empty"]}</p>
         )}
       </ResponsivePanel>
+
+      {/*
+        Атрибуция обязательна: OpenStreetMap (ODbL), OpenMapTiles и OpenFreeMap. Встроенная
+        плашка MapLibre выключена: на сенсорных устройствах она разворачивается на всю ширину
+        и закрывала эту подпись.
+      */}
+      <footer
+        className="map-footer"
+        style={
+          sidePanelOpen
+            ? {
+                left: `${SIDE_PANEL_WIDTH + 16}px`,
+                // Правый край — до кнопок управления (44 px у правого края).
+                right: "4.25rem",
+                // Плашка центрируется и не выходит за пределы места правее панели.
+                maxWidth: `calc(100% - ${SIDE_PANEL_WIDTH + 16}px - 4.25rem)`,
+              }
+            : undefined
+        }
+      >
+        <a href="https://www.openstreetmap.org/copyright" rel="license">
+          {messages["map.attribution"]}
+        </a>
+        {" ("}
+        <a href="https://www.openstreetmap.org/copyright" rel="license">
+          {messages["map.license"]}
+        </a>
+        {") · "}
+        <a href="https://www.openmaptiles.org/">{messages["map.openmaptiles"]}</a>
+        {" · "}
+        <a href="https://openfreemap.org/">{messages["map.openfreemap"]}</a>
+      </footer>
     </div>
   );
 }

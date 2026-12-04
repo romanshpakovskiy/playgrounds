@@ -13,8 +13,7 @@ const MAP_STYLE = {
   ],
 };
 
-test.beforeEach(async ({ page }, testInfo) => {
-  testInfo.setTimeout(60_000);
+async function stubMapStyle(page: Page): Promise<void> {
   await page.route("https://tiles.openfreemap.org/**", (route) =>
     route.request().url().includes("/styles/liberty")
       ? route.fulfill({
@@ -24,6 +23,11 @@ test.beforeEach(async ({ page }, testInfo) => {
         })
       : route.abort(),
   );
+}
+
+test.beforeEach(async ({ page }, testInfo) => {
+  testInfo.setTimeout(60_000);
+  await stubMapStyle(page);
 });
 
 test("map page renders canvas and OSM attribution", async ({ page }) => {
@@ -35,6 +39,49 @@ test("map page renders canvas and OSM attribution", async ({ page }) => {
     page.getByRole("link", { name: /OpenStreetMap/ }).first(),
   ).toBeVisible();
 });
+
+/** Прямоугольник элемента: [left, top, right, bottom]. */
+async function rectOf(locator: Locator): Promise<[number, number, number, number]> {
+  return locator.evaluate((element) => {
+    const { left, top, right, bottom } = element.getBoundingClientRect();
+    return [left, top, right, bottom];
+  });
+}
+
+const overlaps = (
+  first: [number, number, number, number],
+  second: [number, number, number, number],
+) => first[0] < second[2] && second[0] < first[2] && first[1] < second[3] && second[1] < first[3];
+
+/** Накрыт ли элемент чем-то посторонним так, что в него нельзя попасть кликом. */
+async function isCovered(locator: Locator): Promise<boolean> {
+  return locator.evaluate((element) => {
+    // Ссылка может занимать несколько строк: накрыта, если не попадает ни одна.
+    return [...element.getClientRects()].every((rect) => {
+      const hit = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
+      // Кнопка инструментов разработчика Next.js есть только в dev-режиме — не помеха.
+      if (hit?.closest("nextjs-portal")) {
+        return false;
+      }
+      return hit !== element && !element.contains(hit);
+    });
+  });
+}
+
+/** Подпись атрибуции читается: все три ссылки на месте, их не закрывают кнопки управления. */
+async function expectAttributionReadable(page: Page): Promise<void> {
+  const attribution = page.getByRole("link", { name: /OpenStreetMap/ }).first();
+  await expect(attribution).toBeVisible();
+  await expect(page.getByRole("link", { name: /OpenMapTiles/ })).toBeVisible();
+  await expect(page.getByRole("link", { name: /OpenFreeMap/ })).toBeVisible();
+  expect(await isCovered(attribution)).toBe(false);
+  expect(
+    overlaps(
+      await rectOf(page.locator(".map-footer")),
+      await rectOf(page.getByTestId("toggle-filters").locator("..")),
+    ),
+  ).toBe(false);
+}
 
 test("map loads sites from /api/sites/within", async ({ page }) => {
   const withinResponse = page.waitForResponse(
@@ -252,16 +299,36 @@ test.describe("responsive viewports", () => {
       await expect(page.getByTestId("toggle-filters")).toBeVisible();
       await expect(page.getByTestId("my-location")).toBeVisible();
 
-      // OSM-атрибуция доступна.
-      await expect(
-        page.getByRole("link", { name: /OpenStreetMap/ }).first(),
-      ).toBeVisible();
+      await expectAttributionReadable(page);
 
       // Панель фильтров открывается на экране, а не под ним — на любой ширине.
       await page.getByTestId("toggle-filters").click();
       await expect(page.getByTestId("equipment-filter")).toBeInViewport();
+
+      // Рядом с боковой панелью подпись атрибуции помещается в оставшуюся ширину.
+      // (На телефоне её закрывает нижняя шторка фильтров.)
+      if (viewport.width >= 768) {
+        await expectAttributionReadable(page);
+      }
     });
   }
+});
+
+test("attribution stays readable on a touch phone", async ({ browser }) => {
+  // На сенсорном устройстве встроенная атрибуция MapLibre разворачивается на всю ширину
+  // и закрывала нашу подпись.
+  const context = await browser.newContext({
+    viewport: { width: 360, height: 800 },
+    isMobile: true,
+    hasTouch: true,
+  });
+  const page = await context.newPage();
+  await stubMapStyle(page);
+  await page.goto("/");
+
+  await expect(page.locator("canvas")).toBeVisible();
+  await expectAttributionReadable(page);
+  await context.close();
 });
 
 type NearbySite = {
@@ -430,6 +497,12 @@ test("site details offer routes and the OSM object, without a report link by def
     };
   });
   expect(edges.headerLeft).toBeGreaterThanOrEqual(edges.panelRight);
+
+  // Подпись атрибуции тоже остаётся видимой рядом с панелью.
+  expect(
+    overlaps(await rectOf(page.locator(".map-footer")), await rectOf(page.locator("aside"))),
+  ).toBe(false);
+  await expectAttributionReadable(page);
   // Без адреса для обращений кнопки нет: сообщение должно уходить в настоящее место.
   await expect(page.getByTestId("report-link")).toHaveCount(0);
 });
