@@ -11,3 +11,6 @@ test-results/
 !.env.example
 
 .DS_Store
+
+# Снимки базы перед обновлением данных (docs/runbook.md)
+backups/

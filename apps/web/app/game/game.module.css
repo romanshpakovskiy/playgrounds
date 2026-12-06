@@ -1,0 +1,392 @@
+/*
+ * Стилизация /game. Цвета — системные (Canvas, ButtonBorder, AccentColor…) и currentColor:
+ * они сами подстраиваются под color-scheme: light dark из globals.css.
+ */
+
+.page {
+  box-sizing: border-box;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  gap: 12px;
+  width: 100%;
+  max-width: 1100px;
+  height: 100%;
+  /* dvh — чтобы мобильная панель браузера не обрезала страницу; фолбэк — строкой выше. */
+  height: 100dvh;
+  margin: 0 auto;
+  padding: 12px 16px 16px;
+}
+
+.header {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+
+.titleRow {
+  display: flex;
+  flex-wrap: wrap; /* на узком экране ссылка на карту переходит под заголовок, а не обрезается */
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 12px;
+}
+
+.title {
+  margin: 0;
+  font-size: 1.5rem;
+  line-height: 1.2;
+}
+
+.backLink {
+  flex: none;
+  font-size: 0.875rem;
+  line-height: 1.4;
+  color: LinkText;
+  text-decoration: none;
+}
+
+.backLink:hover {
+  text-decoration: underline;
+}
+
+.backLink:focus-visible {
+  outline: 2px solid AccentColor;
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+.howTo {
+  max-width: 64ch;
+  margin: 0;
+  font-size: 0.875rem;
+  line-height: 1.4;
+}
+
+/* Игровой блок: счётчики сверху, сцена на всё остальное. */
+.game {
+  position: relative;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  gap: 8px;
+  min-height: 0;
+  min-width: 0;
+}
+
+.hud {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  width: 100%;
+  max-width: 560px;
+  margin: 0 auto;
+}
+
+.stat {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+  padding: 6px 4px;
+  border: 1px solid ButtonBorder;
+  border-radius: 12px;
+  background: ButtonFace;
+  background: color-mix(in srgb, ButtonFace 50%, Canvas);
+}
+
+.statLabel {
+  font-size: 0.75rem;
+  line-height: 1.2;
+  color: GrayText;
+  white-space: nowrap;
+}
+
+.statValue {
+  font-size: 1.5rem;
+  font-weight: 700;
+  line-height: 1.2;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Хват: три единицы-«брусочка». Потерянные остаются контуром. */
+.grip {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 1.8rem;
+}
+
+.gripUnit {
+  box-sizing: border-box;
+  width: 12px;
+  height: 24px;
+  border: 2px solid AccentColor;
+  border-radius: 6px;
+  background: AccentColor;
+  transition:
+    background-color 200ms ease-out,
+    opacity 200ms ease-out;
+}
+
+.gripUnitLost {
+  border-color: GrayText;
+  background: transparent;
+  opacity: 0.55;
+}
+
+.stage {
+  position: relative;
+  min-height: 0;
+  min-width: 0;
+}
+
+.scene {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  border: 1px solid ButtonBorder;
+  border-radius: 16px;
+  overflow: hidden;
+  background: Canvas;
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, AccentColor 14%, Canvas) 0%,
+    Canvas 62%
+  );
+  color: CanvasText;
+  font: inherit;
+  cursor: pointer;
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-tap-highlight-color: transparent;
+  -webkit-touch-callout: none;
+}
+
+.scene:focus-visible {
+  outline: 3px solid AccentColor;
+  outline-offset: 3px;
+}
+
+.scene[data-phase="falling"],
+.scene[data-phase="fallen"] {
+  cursor: default;
+}
+
+.svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.groundFill {
+  fill: currentColor;
+  opacity: 0.06;
+}
+
+.ground {
+  stroke: GrayText;
+  stroke-width: 2;
+}
+
+.post,
+.bar {
+  stroke: GrayText;
+  stroke-width: 6;
+  stroke-linecap: round;
+}
+
+/* Звёзды кружатся над головой лежащего персонажа; крутится внутренняя группа — у внешней свой сдвиг. */
+.stars {
+  animation: starOrbit 2.6s linear infinite;
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+.hint,
+.stumble {
+  position: absolute;
+  top: 12px;
+  left: 50%;
+  padding: 6px 14px;
+  border: 1px solid ButtonBorder;
+  border-radius: 999px;
+  background: Canvas;
+  color: CanvasText;
+  font-size: 0.875rem;
+  font-weight: 600;
+  line-height: 1.3;
+  white-space: nowrap;
+  pointer-events: none;
+  box-shadow: 0 2px 8px rgb(0 0 0 / 0.14);
+}
+
+.hint {
+  transform: translateX(-50%);
+  animation: hintBob 1.6s ease-in-out infinite;
+}
+
+.stumble {
+  transform: translateX(-50%);
+  border-color: AccentColor;
+  background: AccentColor;
+  color: AccentColorText;
+  animation: popIn 220ms ease-out;
+}
+
+.figureShake {
+  animation: shake 260ms ease-out;
+}
+
+.resultOverlay {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+  padding: 12px;
+  border-radius: 16px;
+  background: color-mix(in srgb, Canvas 72%, transparent);
+  backdrop-filter: blur(2px);
+  animation: fadeIn 180ms ease-out;
+}
+
+.resultCard {
+  box-sizing: border-box;
+  width: min(100%, 320px);
+  max-height: 100%;
+  overflow-y: auto;
+  padding: 16px 20px;
+  border: 1px solid ButtonBorder;
+  border-radius: 16px;
+  background: Canvas;
+  color: CanvasText;
+  text-align: center;
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.18);
+}
+
+.resultTitle {
+  margin: 0 0 8px;
+  font-size: 1.25rem;
+  line-height: 1.2;
+}
+
+.resultLine {
+  margin: 4px 0;
+  font-size: 1rem;
+  line-height: 1.4;
+  font-variant-numeric: tabular-nums;
+}
+
+.newBest {
+  margin: 8px 0;
+  font-weight: 700;
+  color: AccentColor;
+}
+
+.restart {
+  min-height: 44px;
+  margin-top: 12px;
+  padding: 8px 24px;
+  border: none;
+  border-radius: 12px;
+  background: AccentColor;
+  color: AccentColorText;
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.restart:hover {
+  filter: brightness(1.08);
+}
+
+.restart:focus-visible {
+  outline: 3px solid AccentColor;
+  outline-offset: 3px;
+}
+
+/* Текст только для экранных дикторов. */
+.srOnly {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+
+@keyframes hintBob {
+  0%,
+  100% {
+    transform: translateX(-50%) translateY(0);
+  }
+  50% {
+    transform: translateX(-50%) translateY(4px);
+  }
+}
+
+@keyframes popIn {
+  from {
+    transform: translateX(-50%) scale(0.7);
+  }
+  to {
+    transform: translateX(-50%) scale(1);
+  }
+}
+
+@keyframes shake {
+  0%,
+  100% {
+    transform: translateX(0);
+  }
+  20%,
+  60% {
+    transform: translateX(-3px);
+  }
+  40%,
+  80% {
+    transform: translateX(3px);
+  }
+}
+
+@keyframes fadeIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes starOrbit {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* Вторичные анимации отключаются; само подтягивание и падение остаются — без них игры нет. */
+@media (prefers-reduced-motion: reduce) {
+  .hint,
+  .stumble,
+  .figureShake,
+  .resultOverlay,
+  .stars {
+    animation: none;
+  }
+
+  .gripUnit {
+    transition: none;
+  }
+}

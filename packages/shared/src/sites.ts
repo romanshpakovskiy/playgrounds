@@ -30,5 +30,19 @@ export const osmSiteInputSchema = z
   })
   .strict();
 
+export const siteSummarySchema = z
+  .object({
+    id: z.uuid(),
+    externalId: osmExternalIdSchema,
+    city: z.string().min(1),
+    name: z.string().nullable(),
+    location: coordinateSchema,
+    equipment: z.array(equipmentSchema),
+  })
+  .strict();
+
+export const equipmentFilterSchema = z.array(equipmentSchema);
+
 export type Site = z.infer<typeof siteSchema>;
 export type OsmSiteInput = z.infer<typeof osmSiteInputSchema>;
+export type SiteSummary = z.infer<typeof siteSummarySchema>;
