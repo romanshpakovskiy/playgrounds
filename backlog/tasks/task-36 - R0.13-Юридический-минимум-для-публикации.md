@@ -1,10 +1,10 @@
 ---
 id: TASK-36
 title: R0.13 Юридический минимум для публикации
-status: In Review
+status: Done
 assignee: []
 created_date: '2026-12-04T10:25:00Z'
-updated_date: '2026-12-04T12:57:00Z'
+updated_date: '2026-12-04T14:59:00Z'
 labels:
   - web
   - docs

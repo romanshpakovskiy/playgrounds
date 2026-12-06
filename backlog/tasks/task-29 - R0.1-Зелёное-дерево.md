@@ -1,10 +1,10 @@
 ---
 id: TASK-29
 title: R0.1 Зелёное дерево
-status: In Review
+status: Done
 assignee: []
 created_date: '2026-12-03T16:58:00Z'
-updated_date: '2026-12-04T12:57:00Z'
+updated_date: '2026-12-04T14:59:00Z'
 labels:
   - web
 milestone: m-0

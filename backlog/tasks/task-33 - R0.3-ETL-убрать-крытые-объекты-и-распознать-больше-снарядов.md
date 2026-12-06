@@ -1,10 +1,10 @@
 ---
 id: TASK-33
 title: 'R0.3 ETL: убрать крытые объекты и распознать больше снарядов'
-status: In Review
+status: Done
 assignee: []
 created_date: '2026-12-03T18:29:00Z'
-updated_date: '2026-12-04T12:57:00Z'
+updated_date: '2026-12-04T14:59:00Z'
 labels:
   - data
   - etl

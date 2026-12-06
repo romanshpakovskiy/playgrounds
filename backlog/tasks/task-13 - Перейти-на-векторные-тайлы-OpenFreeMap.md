@@ -1,10 +1,10 @@
 ---
 id: TASK-13
 title: Перейти на векторные тайлы OpenFreeMap
-status: In Review
+status: Done
 assignee: []
 created_date: '2026-11-08T22:00:00Z'
-updated_date: '2026-12-03T18:24:00Z'
+updated_date: '2026-12-04T14:59:00Z'
 labels:
   - phase-1
   - web

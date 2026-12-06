@@ -1,10 +1,10 @@
 ---
 id: TASK-34
 title: R0.10 Мелкие правки перед публикацией
-status: In Review
+status: Done
 assignee: []
 created_date: '2026-12-04T10:25:00Z'
-updated_date: '2026-12-04T12:58:00Z'
+updated_date: '2026-12-04T14:59:00Z'
 labels:
   - web
 milestone: m-0

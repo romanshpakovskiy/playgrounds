@@ -1,10 +1,10 @@
 ---
 id: TASK-12
 title: 'Улучшить UX карты: 3D, навигация, кластеризация'
-status: In Review
+status: Done
 assignee: []
 created_date: '2026-11-08T21:54:00Z'
-updated_date: '2026-12-03T18:24:00Z'
+updated_date: '2026-12-04T14:59:00Z'
 labels:
   - phase-1
   - web

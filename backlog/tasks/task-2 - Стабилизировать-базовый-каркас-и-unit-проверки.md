@@ -1,10 +1,10 @@
 ---
 id: TASK-2
 title: Стабилизировать базовый каркас и unit-проверки
-status: In Review
+status: Done
 assignee: []
 created_date: '2026-11-06T14:30:00Z'
-updated_date: '2026-12-03T18:24:00Z'
+updated_date: '2026-12-04T14:59:00Z'
 labels:
   - phase-0
   - foundation

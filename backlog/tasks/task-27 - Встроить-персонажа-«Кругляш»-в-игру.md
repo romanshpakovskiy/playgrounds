@@ -1,10 +1,10 @@
 ---
 id: TASK-27
 title: Встроить персонажа «Кругляш» в игру
-status: In Review
+status: Done
 assignee: []
 created_date: '2026-11-26T23:18:00Z'
-updated_date: '2026-12-03T18:24:00Z'
+updated_date: '2026-12-04T14:59:00Z'
 labels:
   - pilot
   - web

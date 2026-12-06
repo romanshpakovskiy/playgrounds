@@ -1,10 +1,10 @@
 ---
 id: TASK-28
 title: Персонаж по листу «Подтягивания»
-status: In Review
+status: Done
 assignee: []
 created_date: '2026-11-27T14:26:00Z'
-updated_date: '2026-12-03T18:16:00Z'
+updated_date: '2026-12-04T14:59:00Z'
 labels:
   - pilot
   - web
