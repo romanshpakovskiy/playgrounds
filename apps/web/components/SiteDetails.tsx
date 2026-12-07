@@ -2,7 +2,7 @@
 
 import { type SiteSummary, messages } from "@playgrounds/shared";
 
-import { osmObjectUrl, reportUrl, routeLinks } from "@/app/lib/siteLinks";
+import { isOsmSite, osmObjectUrl, reportUrl, routeLinks } from "@/app/lib/siteLinks";
 
 /**
  * Шаблон адреса для сообщений об ошибке — переменная окружения NEXT_PUBLIC_REPORT_URL,
@@ -96,25 +96,30 @@ export function SiteDetails({ site }: SiteDetailsProps) {
           <br />
           {site.location.lat.toFixed(5)}, {site.location.lon.toFixed(5)}
         </div>
-        <a
-          href={osmObjectUrl(site.externalId)}
-          target="_blank"
-          rel="noopener noreferrer"
-          data-testid="osm-link"
-          style={linkStyle}
-        >
-          {messages["map.details.openInOsm"]}
-        </a>
-        {REPORT_TEMPLATE && (
-          <a
-            href={reportUrl(REPORT_TEMPLATE, site)}
-            target="_blank"
-            rel="noopener noreferrer"
-            data-testid="report-link"
-            style={linkStyle}
-          >
-            {messages["map.details.report"]}
-          </a>
+        {/* Ссылка на объект и обращение об ошибке — только у площадок из OpenStreetMap. */}
+        {isOsmSite(site) && (
+          <>
+            <a
+              href={osmObjectUrl(site.externalId)}
+              target="_blank"
+              rel="noopener noreferrer"
+              data-testid="osm-link"
+              style={linkStyle}
+            >
+              {messages["map.details.openInOsm"]}
+            </a>
+            {REPORT_TEMPLATE && (
+              <a
+                href={reportUrl(REPORT_TEMPLATE, site)}
+                target="_blank"
+                rel="noopener noreferrer"
+                data-testid="report-link"
+                style={linkStyle}
+              >
+                {messages["map.details.report"]}
+              </a>
+            )}
+          </>
         )}
       </div>
     </div>

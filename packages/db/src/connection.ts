@@ -5,6 +5,8 @@ import * as schema from "./schema";
 
 export type Database = PostgresJsDatabase<typeof schema>;
 export type QueryExecutor = Pick<Database, "execute">;
+/** Транзакция `database.transaction(...)`: те же `execute`, что у базы. */
+export type Transaction = Parameters<Parameters<Database["transaction"]>[0]>[0];
 
 let client: Sql | undefined;
 let database: Database | undefined;

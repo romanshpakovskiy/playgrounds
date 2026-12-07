@@ -6,6 +6,7 @@ import {
   buildDeleteSitesMissingQuery,
   buildNearbySitesQuery,
   buildOsmSitesUpsertQuery,
+  buildSiteByIdQuery,
   buildSitesInBoundingBoxQuery,
   parseBboxSiteRows,
   parseNearbySiteRows,
@@ -22,6 +23,24 @@ const minskInput: OsmSiteInput = {
   sourceTags: { leisure: "fitness_station" },
 };
 
+const siteId = "123e4567-e89b-42d3-a456-426614174000";
+const photoId = "223e4567-e89b-42d3-a456-426614174000";
+
+/** Строка площадки, как её отдаёт Postgres: точка — двумя столбцами. */
+const osmRow = {
+  id: siteId,
+  externalId: "node/1",
+  city: "minsk",
+  name: null,
+  lon: 27.5615,
+  lat: 53.9045,
+  equipment: ["pull_up_bar"],
+  description: null,
+  address: null,
+  photoId: null,
+  source: "osm",
+};
+
 describe("buildNearbySitesQuery", () => {
   it("binds coordinates once in (lon, lat) order and parameterizes limits", () => {
     const query = dialect.sqlToQuery(
@@ -34,6 +53,17 @@ describe("buildNearbySitesQuery", () => {
     expect(query.sql).toContain("ST_Distance");
     expect(query.sql).toContain("4326");
     expect(query.sql).not.toContain("27.5615");
+  });
+
+  it("returns the card fields and skips deleted sites", () => {
+    const query = dialect.sqlToQuery(
+      buildNearbySitesQuery({ lon: 27.5615, lat: 53.9045, radius: 3_000, limit: 50 }),
+    );
+
+    expect(query.sql).toContain('sites.description AS description');
+    expect(query.sql).toContain('sites.address AS address');
+    expect(query.sql).toContain('sites.photo_id AS "photoId"');
+    expect(query.sql).toContain("sites.deleted_at IS NULL");
   });
 });
 
@@ -87,25 +117,20 @@ describe("buildDeleteSitesMissingQuery", () => {
 describe("parseNearbySiteRows", () => {
   it("maps database longitude/latitude columns to a public location", () => {
     const [site] = parseNearbySiteRows([
-      {
-        id: "123e4567-e89b-42d3-a456-426614174000",
-        externalId: "node/1",
-        city: "minsk",
-        name: null,
-        lon: 27.5615,
-        lat: 53.9045,
-        equipment: ["pull_up_bar"],
-        distanceMeters: "12.5",
-      },
+      { ...osmRow, distanceMeters: "12.5" },
     ]);
 
     expect(site).toEqual({
-      id: "123e4567-e89b-42d3-a456-426614174000",
+      id: siteId,
       externalId: "node/1",
       city: "minsk",
       name: null,
       location: { lon: 27.5615, lat: 53.9045 },
       equipment: ["pull_up_bar"],
+      description: null,
+      address: null,
+      photoId: null,
+      source: "osm",
       distanceMeters: 12.5,
     });
   });
@@ -156,47 +181,76 @@ describe("buildSitesInBoundingBoxQuery", () => {
     expect(query.params).toEqual([27.3, 53.8, 27.7, 54, 200]);
     expect(query.sql).not.toContain("sites.equipment &&");
   });
+
+  it("skips deleted sites", () => {
+    const query = dialect.sqlToQuery(buildSitesInBoundingBoxQuery(bbox));
+
+    expect(query.sql).toContain("sites.deleted_at IS NULL");
+  });
 });
 
 describe("parseBboxSiteRows", () => {
-  it("maps database rows to site summaries without distanceMeters", () => {
-    const [site] = parseBboxSiteRows([
-      {
-        id: "123e4567-e89b-42d3-a456-426614174000",
-        externalId: "node/1",
-        city: "minsk",
-        name: null,
-        lon: 27.5615,
-        lat: 53.9045,
-        equipment: ["pull_up_bar"],
-      },
-    ]);
+  it("maps a database row of an OSM site to a site summary", () => {
+    const [site] = parseBboxSiteRows([osmRow]);
 
     expect(site).toEqual({
-      id: "123e4567-e89b-42d3-a456-426614174000",
+      id: siteId,
       externalId: "node/1",
       city: "minsk",
       name: null,
       location: { lon: 27.5615, lat: 53.9045 },
       equipment: ["pull_up_bar"],
+      description: null,
+      address: null,
+      photoId: null,
+      source: "osm",
     });
   });
 
-  it("rejects rows with distanceMeters or invalid ids", () => {
+  it("maps a site added in the app: no external id, description, address and photo", () => {
+    const [site] = parseBboxSiteRows([
+      {
+        ...osmRow,
+        externalId: null,
+        name: "Турники у школы",
+        description: "Два турника и брусья.",
+        address: "ул. Школьная, 21",
+        photoId,
+        source: "user",
+      },
+    ]);
+
+    expect(site).toMatchObject({
+      externalId: null,
+      name: "Турники у школы",
+      description: "Два турника и брусья.",
+      address: "ул. Школьная, 21",
+      photoId,
+      source: "user",
+    });
+  });
+
+  it("rejects rows with distanceMeters, without the source or with invalid ids", () => {
+    expect(() => parseBboxSiteRows([{ ...osmRow, distanceMeters: 0 }])).toThrow();
     expect(() =>
-      parseBboxSiteRows([
-        {
-          id: "123e4567-e89b-42d3-a456-426614174000",
-          externalId: "node/1",
-          city: "minsk",
-          name: null,
-          lon: 27.5615,
-          lat: 53.9045,
-          equipment: ["pull_up_bar"],
-          distanceMeters: 0,
-        },
-      ]),
+      parseBboxSiteRows([Object.fromEntries(Object.entries(osmRow).filter(([key]) => key !== "source"))]),
     ).toThrow();
     expect(() => parseBboxSiteRows([{ id: "invalid" }])).toThrow();
+  });
+});
+
+describe("buildSiteByIdQuery", () => {
+  it("selects one visible site by a validated uuid", () => {
+    const query = dialect.sqlToQuery(buildSiteByIdQuery(siteId));
+
+    expect(query.params).toEqual([siteId]);
+    expect(query.sql).toContain("sites.id = $1");
+    expect(query.sql).toContain("sites.deleted_at IS NULL");
+    expect(query.sql).not.toContain(siteId);
+  });
+
+  it("rejects identifiers that are not uuids", () => {
+    expect(() => buildSiteByIdQuery("1; DROP TABLE sites")).toThrow();
+    expect(() => buildSiteByIdQuery("node/1")).toThrow();
   });
 });

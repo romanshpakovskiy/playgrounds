@@ -10,6 +10,10 @@ const site: Site = {
   name: "Площадка",
   location: { lon: 27.5615, lat: 53.9045 },
   equipment: ["pull_up_bar"],
+  description: null,
+  address: null,
+  photoId: null,
+  source: "osm",
   distanceMeters: 0,
 };
 
