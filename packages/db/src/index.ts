@@ -2,7 +2,12 @@ export { closeDb, getDb } from "./connection";
 export type { Database, QueryExecutor, Transaction } from "./connection";
 export { geographyPoint, parseGeographyPoint } from "./geography";
 import { checkDatabaseHealth } from "./queries/health";
-import { deletePhoto, getPhoto, insertPhoto } from "./queries/photos";
+import {
+  deletePhoto,
+  getPhoto,
+  getPublishedPhoto,
+  insertPhoto,
+} from "./queries/photos";
 import {
   ProposalAlreadyDecidedError,
   ProposalNotFoundError,
@@ -42,6 +47,7 @@ export {
   findSiteById,
   findSitesInBoundingBox,
   getPhoto,
+  getPublishedPhoto,
   insertPhoto,
   insertSite,
   listProposals,
@@ -55,7 +61,7 @@ export {
   upsertOsmSites,
 };
 export type { OsmSyncResult } from "./queries/sites";
-export type { PhotoContent } from "./queries/photos";
+export type { PhotoContent, StoredPhoto } from "./queries/photos";
 export type { ProposalDecision } from "./queries/proposals";
 export type { SiteFields, SitePatch, SitePhotoChange } from "./queries/siteEdits";
 export type {

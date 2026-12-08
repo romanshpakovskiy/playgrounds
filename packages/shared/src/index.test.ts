@@ -18,9 +18,11 @@ import {
   osmExternalIdSchema,
   osmSiteInputSchema,
   overpassResponseSchema,
+  photoIdSchema,
   photoSchema,
   proposalSchema,
   SITE_LIMITS,
+  siteIdSchema,
   siteInputSchema,
   sitePatchSchema,
   siteSchema,
@@ -469,6 +471,19 @@ describe("site form schemas", () => {
     // описание, адрес и снаряды.
     expect(sitePatchSchema.parse({ name: "Новое название" })).not.toHaveProperty("description");
     expect(sitePatchSchema.parse({ name: "Новое название" })).not.toHaveProperty("equipment");
+  });
+});
+
+describe("id schemas", () => {
+  const id = "123e4567-e89b-42d3-a456-426614174000";
+
+  it("accept a uuid and reject every other identifier", () => {
+    expect(siteIdSchema.parse(id)).toBe(id);
+    expect(photoIdSchema.parse(id)).toBe(id);
+    for (const bad of ["node/1", "1; DROP TABLE photos", "", `${id}0`]) {
+      expect(() => siteIdSchema.parse(bad)).toThrow();
+      expect(() => photoIdSchema.parse(bad)).toThrow();
+    }
   });
 });
 
