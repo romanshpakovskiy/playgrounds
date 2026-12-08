@@ -11,6 +11,7 @@ import {
   PIN_IMAGE_IDS,
   PIN_PIXEL_RATIO,
   PIN_SIZE,
+  draftPinSvg,
   pinDataUrl,
   pinSvg,
 } from "@/app/lib/mapPins";
@@ -18,7 +19,8 @@ import { MAP_FETCH_LIMIT } from "@/app/lib/siteLinks";
 
 import { EquipmentFilter } from "./EquipmentFilter";
 import { MapControls } from "./MapControls";
-import { PullUpBarIcon } from "./icons";
+import { CheckIcon, PlusIcon, PullUpBarIcon } from "./icons";
+import { ProposalForm } from "./ProposalForm";
 import { ResponsivePanel, SIDE_PANEL_WIDTH } from "./ResponsivePanel";
 import { SiteCard } from "./SiteCard";
 import { SiteModal } from "./SiteModal";
@@ -35,6 +37,9 @@ const GEOLOCATION_ERROR_SECONDS = 6;
 
 /** Отступ от открытой боковой панели: верхний и нижний ряд карты обходят её стороной. */
 const CARD_GAP = 16;
+
+/** Сколько секунд показывается сообщение о результате отправки заявки (спецификация 0004). */
+const NOTICE_SECONDS = 2.8;
 
 /**
  * Элемент площадки в источнике GeoJSON. Выбранная площадка отмечена в свойствах элемента:
@@ -62,12 +67,29 @@ const loadPinImage = (svg: string): Promise<HTMLImageElement> =>
     image.src = pinDataUrl(svg);
   });
 
-/** Плашки состояний загрузки — по центру под верхним рядом. */
+/** Элемент метки-черновика новой площадки: капля с плюсом, остриё в выбранной точке. */
+const createDraftPinElement = () => {
+  const element = document.createElement("div");
+  element.className = classOf(styles.draftPin);
+  element.setAttribute("role", "img");
+  element.setAttribute("aria-label", messages["form.pick.draftPin"]);
+  element.dataset.testid = "draft-pin";
+  // Разметка метки — константа из mapPins, данных посетителя в ней нет.
+  element.innerHTML = draftPinSvg();
+  return element;
+};
+
+/** Плашки состояний — по центру под верхним рядом; отступ задаёт таблица стилей (на телефоне ряд двухстрочный). */
 const statusStyle = {
   position: "absolute" as const,
-  top: "4.5rem",
-  left: "50%",
-  transform: "translateX(-50%)",
+  top: "var(--status-top, 4.5rem)",
+  right: 0,
+  left: 0,
+  // Ширина по тексту, в пределах экрана. Позиционирование с двух сторон с автополями: при
+  // `left: 50%` доступной была бы только правая половина экрана.
+  width: "max-content",
+  maxWidth: "min(80vw, 28rem)",
+  margin: "0 auto",
   padding: "0.5rem 1rem",
   borderRadius: "20px",
   fontSize: "0.85rem",
@@ -79,6 +101,10 @@ const statusStyle = {
 const styleErrorStyle = {
   ...statusStyle,
   top: "50%",
+  right: "auto",
+  left: "50%",
+  // Карточка в центре карты ставится своим transform: поля и правый отступ ей не нужны.
+  margin: 0,
   transform: "translate(-50%, -50%)",
   zIndex: 15,
   boxSizing: "border-box" as const,
@@ -106,6 +132,13 @@ export default function MapView() {
   const errorTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   /** Элемент, с которого фокус перешёл в карточку: туда он вернётся при закрытии. */
   const cardTriggerRef = useRef<HTMLElement | null>(null);
+  const draftMarkerRef = useRef<maplibregl.Marker | null>(null);
+  const noticeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pickingCancelRef = useRef<HTMLButtonElement>(null);
+  /** Кнопка «Предложить площадку»: к ней возвращается фокус после закрытия формы. */
+  const suggestButtonRef = useRef<HTMLButtonElement>(null);
+  /** Выбор точки идёт сейчас. Обработчик клика карты читает ref: он заведён один раз. */
+  const pickingRef = useRef(false);
 
   const [sites, setSites] = useState<SiteSummary[]>([]);
   const [equipment, setEquipment] = useState<Equipment[]>([]);
@@ -113,6 +146,10 @@ export default function MapView() {
   const [selectedSiteId, setSelectedSiteId] = useState<string | null>(null);
   const [isCardOpen, setIsCardOpen] = useState(false);
   const [isDetailsOpen, setIsDetailsOpen] = useState(false);
+  const [isFormOpen, setIsFormOpen] = useState(false);
+  const [isPicking, setIsPicking] = useState(false);
+  const [draftPoint, setDraftPoint] = useState<Coordinates | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
   const [activeSiteIndex, setActiveSiteIndex] = useState(0);
   const [myLocation, setMyLocation] = useState<Coordinates | null>(null);
   const [geolocationError, setGeolocationError] = useState<string | null>(null);
@@ -127,6 +164,49 @@ export default function MapView() {
   useEffect(() => {
     selectedSiteIdRef.current = selectedSiteId;
   }, [selectedSiteId]);
+
+  useEffect(() => {
+    pickingRef.current = isPicking;
+  }, [isPicking]);
+
+  // Метка-черновик стоит на карте, пока открыта форма с выбранной точкой.
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!draftPoint || !map) {
+      return;
+    }
+    const marker = new maplibregl.Marker({ element: createDraftPinElement(), anchor: "bottom" })
+      .setLngLat([draftPoint.lon, draftPoint.lat])
+      .addTo(map);
+    draftMarkerRef.current = marker;
+    return () => {
+      marker.remove();
+      draftMarkerRef.current = null;
+    };
+  }, [draftPoint]);
+
+  /*
+   * Выбор точки: окна формы на странице нет, так что Esc не перехватит диалог — слушает окно.
+   * Фокус ставится на «Отмена»: клавиатуре нужна доступная остановка (окно формы к этому
+   * моменту уже закрыто — эффекты потомков выполняются раньше).
+   */
+  useEffect(() => {
+    if (!isPicking) {
+      return;
+    }
+    pickingCancelRef.current?.focus();
+    const cancelOnEscape = (event: globalThis.KeyboardEvent) => {
+      if (event.key !== "Escape") {
+        return;
+      }
+      // Форма открывается после того, как браузер закончит с этим нажатием. Откройся окно
+      // прямо в обработчике — браузер отменил бы его тем же Esc: cancel срабатывает в конце
+      // обработки клавиши для любого открытого окна.
+      setTimeout(() => setIsPicking(false), 0);
+    };
+    window.addEventListener("keydown", cancelOnEscape);
+    return () => window.removeEventListener("keydown", cancelOnEscape);
+  }, [isPicking]);
 
   useEffect(() => {
     const handleResize = () => setIsMobile(window.innerWidth < 768);
@@ -232,6 +312,15 @@ export default function MapView() {
       () => setGeolocationError(null),
       GEOLOCATION_ERROR_SECONDS * 1000,
     );
+  };
+
+  /** Сообщение о результате — на 2,8 секунды; новое заменяет предыдущее. */
+  const showNotice = (text: string) => {
+    if (noticeTimerRef.current) {
+      clearTimeout(noticeTimerRef.current);
+    }
+    setNotice(text);
+    noticeTimerRef.current = setTimeout(() => setNotice(null), NOTICE_SECONDS * 1000);
   };
 
   /** Элемент метки «Вы здесь»: точка с пульсом и подпись. */
@@ -480,6 +569,12 @@ export default function MapView() {
             if (!current) {
               return;
             }
+            // В режиме выбора точки клик ставит черновик — что бы ни было под курсором.
+            if (pickingRef.current) {
+              setDraftPoint({ lon: event.lngLat.lng, lat: event.lngLat.lat });
+              setIsPicking(false);
+              return;
+            }
             // Идентификатор ищем в свойствах: строковые id GeoJSON-элементов в векторном слое
             // не сохраняются (у всех элементов feature.id равен 0).
             const [pin] = current.queryRenderedFeatures(event.point, {
@@ -541,6 +636,9 @@ export default function MapView() {
       if (errorTimerRef.current) {
         clearTimeout(errorTimerRef.current);
       }
+      if (noticeTimerRef.current) {
+        clearTimeout(noticeTimerRef.current);
+      }
       markerRef.current?.remove();
       markerRef.current = null;
       map.remove();
@@ -550,19 +648,36 @@ export default function MapView() {
 
   const sidePanelOpen = isFiltersOpen && !isMobile;
   const selectedSite = sites.find((site) => site.id === selectedSiteId) ?? null;
-  const isCardShown = selectedSite !== null && isCardOpen && !isDetailsOpen;
+  // Пока открыта форма (и идёт выбор точки), карточка скрыта — как и при открытом окне «Подробнее».
+  const isCardShown = selectedSite !== null && isCardOpen && !isDetailsOpen && !isFormOpen;
+
+  const closeForm = () => {
+    setIsPicking(false);
+    setIsFormOpen(false);
+    setDraftPoint(null);
+  };
+
+  const handleSubmitted = () => {
+    setIsFormOpen(false);
+    setDraftPoint(null);
+    showNotice(messages["form.done"]);
+  };
 
   return (
     <div
-      className={styles.map}
+      // `maplibregl-crosshair` — класс из стилей карты: пока идёт выбор точки, курсор над холстом — крест.
+      className={isPicking ? `${styles.map} maplibregl-crosshair` : styles.map}
       data-testid="map-root"
       data-selected-site={selectedSiteId ?? ""}
       data-my-location={myLocation ? "on" : "off"}
+      data-picking={isPicking ? "on" : "off"}
+      data-draft-point={draftPoint ? `${draftPoint.lon},${draftPoint.lat}` : ""}
     >
       <h1 className={styles.srOnly}>{messages["map.title"]}</h1>
 
       {/*
-        Плашка и ссылка на игру — одним рядом поверх карты. Пустоты ряда карту не
+        Плашка, кнопка «Предложить площадку» и ссылка на игру — одним рядом поверх карты.
+        Пустоты ряда карту не
         перекрывают: она остаётся перетаскиваемой вплоть до краёв плашек. Когда на широком
         экране слева открыта панель фильтров, ряд отступает вправо — иначе панель его накрывает.
       */}
@@ -580,6 +695,16 @@ export default function MapView() {
           </span>
           <span>{messages["app.title"]}</span>
         </div>
+        <button
+          ref={suggestButtonRef}
+          type="button"
+          className={`${styles.primaryButton} ${styles.suggestButton}`}
+          onClick={() => setIsFormOpen(true)}
+          data-testid="suggest-site"
+        >
+          <PlusIcon />
+          {messages["form.suggest"]}
+        </button>
         <GameLink compact />
       </div>
 
@@ -731,6 +856,42 @@ export default function MapView() {
 
       {selectedSite && isDetailsOpen && (
         <SiteModal site={selectedSite} onClose={() => setIsDetailsOpen(false)} />
+      )}
+
+      {/* Выбор точки: карта тонирована, внизу подсказка и «Отмена». */}
+      {isPicking && <div className={styles.pickingTint} data-testid="map-picking-tint" />}
+      {isPicking && (
+        <div className={styles.pickingHint} data-testid="picking-hint">
+          <span role="status">{messages["form.pick.hint"]}</span>
+          <button
+            ref={pickingCancelRef}
+            type="button"
+            className={styles.pickingCancel}
+            onClick={() => setIsPicking(false)}
+            data-testid="picking-cancel"
+          >
+            {messages["form.pick.cancel"]}
+          </button>
+        </div>
+      )}
+
+      {/* Результат отправки: тёмная плашка сверху по центру, уходит сама. */}
+      {notice && (
+        <div className={styles.notice} role="status">
+          <CheckIcon />
+          <span>{notice}</span>
+        </div>
+      )}
+
+      {isFormOpen && (
+        <ProposalForm
+          isPicking={isPicking}
+          point={draftPoint}
+          onPickPoint={() => setIsPicking(true)}
+          onSubmitted={handleSubmitted}
+          onClose={closeForm}
+          returnFocusTo={suggestButtonRef}
+        />
       )}
     </div>
   );

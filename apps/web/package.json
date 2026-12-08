@@ -13,6 +13,7 @@
   },
   "dependencies": {
     "@playgrounds/db": "workspace:*",
+    "@playgrounds/images": "workspace:*",
     "@playgrounds/shared": "workspace:*",
     "dotenv": "^17.2.3",
     "maplibre-gl": "^6.16.0",

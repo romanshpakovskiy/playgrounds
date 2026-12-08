@@ -1,6 +1,15 @@
 import { describe, expect, it } from "vitest";
 
-import { PIN_COLORS, PIN_IMAGE_IDS, PIN_PIXEL_RATIO, PIN_SIZE, pinDataUrl, pinSvg } from "./mapPins";
+import {
+  DRAFT_PIN_SIZE,
+  PIN_COLORS,
+  PIN_IMAGE_IDS,
+  PIN_PIXEL_RATIO,
+  PIN_SIZE,
+  draftPinSvg,
+  pinDataUrl,
+  pinSvg,
+} from "./mapPins";
 
 describe("pinSvg", () => {
   it("draws a teardrop in the token colour with a white outline and a white centre", () => {
@@ -59,5 +68,23 @@ describe("pinSvg", () => {
       outline: "#FFFFFF",
       pending: "#D97706",
     });
+  });
+});
+
+describe("draftPinSvg", () => {
+  it("draws a teardrop with a plus inside, coloured by the surrounding text colour", () => {
+    const svg = draftPinSvg();
+
+    // Метка-черновик — элемент страницы: цвет берёт от переменной акцента через currentColor.
+    expect(svg).toContain('fill="currentColor"');
+    expect(svg).toContain('width="44"');
+    expect(svg).toContain('height="55"');
+    expect(svg).toContain('viewBox="0 0 44 55"');
+    // Вместо белого кружка — белый плюс: две перекладины по центру круга.
+    expect(svg).not.toContain("<circle");
+    expect(svg).toMatch(/<path d="M 22 15 V 29 M 15 22 H 29" stroke="#FFFFFF"/);
+    // Остриё капли — в середине нижней грани.
+    expect(svg).toContain(" 22 55");
+    expect(DRAFT_PIN_SIZE).toEqual({ width: 44, height: 55 });
   });
 });

@@ -19,7 +19,11 @@
   --accent-strong-color: color-mix(in srgb, var(--accent-color) 72%, black);
   --plaque-bg: color-mix(in srgb, Canvas 82%, transparent);
   --error-bg: color-mix(in srgb, #c0392b 15%, Canvas);
-  --error-text: light-dark(#c0392b, #ffb3ab);
+  /*
+   * Текст ошибки темнее прежнего #c0392b: на фоне --error-bg тот давал контраст 4,34:1
+   * вместо 4,5:1. В светлой теме — цвет «опасность» из спецификации 0004.
+   */
+  --error-text: light-dark(#b42318, #ffb3ab);
 }
 
 html, body {

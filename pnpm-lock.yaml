@@ -196,6 +196,9 @@ importers:
       '@playgrounds/db':
         specifier: workspace:*
         version: link:../../packages/db
+      '@playgrounds/images':
+        specifier: workspace:*
+        version: link:../../packages/images
       '@playgrounds/shared':
         specifier: workspace:*
         version: link:../../packages/shared

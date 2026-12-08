@@ -34,12 +34,15 @@ export const PIN_IMAGE_IDS = {
 
 type PinSize = (typeof PIN_SIZE)[keyof typeof PIN_SIZE];
 
+/** Размер метки-черновика — как у выбранной: новую площадку видно сразу. */
+export const DRAFT_PIN_SIZE = { width: 44, height: 55 } as const;
+
 /**
- * Капля: круг с белой обводкой, сужающийся к острию в середине нижней грани, и белый
- * кружок внутри. Контур задан в логических пикселях, поэтому острие попадает точно
- * в точку площадки, когда карта ставит изображение якорем «низ».
+ * Контур капли: круг, сужающийся к острию в середине нижней грани. Задан в логических
+ * пикселях, поэтому острие попадает точно в точку площадки, когда карта ставит
+ * изображение якорем «низ».
  */
-export const pinSvg = (color: string, size: PinSize): string => {
+const teardropPath = (size: PinSize): string => {
   const { width, height } = size;
   const center = width / 2;
   const radius = center - 1;
@@ -49,14 +52,42 @@ export const pinSvg = (color: string, size: PinSize): string => {
   const waistY = height - 15;
 
   return (
-    `<svg xmlns="http://www.w3.org/2000/svg" width="${width * PIN_PIXEL_RATIO}" ` +
-    `height="${height * PIN_PIXEL_RATIO}" viewBox="0 0 ${width} ${height}">` +
-    `<path d="M ${center - radius} ${center} ` +
+    `M ${center - radius} ${center} ` +
     `A ${radius} ${radius} 0 1 1 ${center + radius} ${center} ` +
     `C ${center + radius} ${center + shoulder}, ${center + waist} ${waistY}, ${center} ${height} ` +
-    `C ${center - waist} ${waistY}, ${center - radius} ${center + shoulder}, ${center - radius} ${center} Z" ` +
-    `fill="${color}" stroke="${PIN_COLORS.outline}" stroke-width="2" stroke-linejoin="round"/>` +
+    `C ${center - waist} ${waistY}, ${center - radius} ${center + shoulder}, ${center - radius} ${center} Z`
+  );
+};
+
+/** Капля с белой обводкой; что внутри — круг или плюс — добавляет вызывающий. */
+const pinShell = (size: PinSize, fill: string, scale: number): string =>
+  `<svg xmlns="http://www.w3.org/2000/svg" width="${size.width * scale}" ` +
+  `height="${size.height * scale}" viewBox="0 0 ${size.width} ${size.height}">` +
+  `<path d="${teardropPath(size)}" ` +
+  `fill="${fill}" stroke="${PIN_COLORS.outline}" stroke-width="2" stroke-linejoin="round"/>`;
+
+/** Метка площадки: капля с белым кружком внутри. */
+export const pinSvg = (color: string, size: PinSize): string => {
+  const center = size.width / 2;
+  const radius = center - 1;
+  return (
+    pinShell(size, color, PIN_PIXEL_RATIO) +
     `<circle cx="${center}" cy="${center}" r="${radius * 0.38}" fill="${PIN_COLORS.outline}"/>` +
+    `</svg>`
+  );
+};
+
+/**
+ * Метка-черновик новой площадки: капля с плюсом. Цвет берёт от элемента страницы,
+ * в который вставлена (currentColor), — от переменной акцента.
+ */
+export const draftPinSvg = (): string => {
+  const center = DRAFT_PIN_SIZE.width / 2;
+  const arm = 7;
+  return (
+    pinShell(DRAFT_PIN_SIZE, "currentColor", 1) +
+    `<path d="M ${center} ${center - arm} V ${center + arm} M ${center - arm} ${center} H ${center + arm}" ` +
+    `stroke="${PIN_COLORS.outline}" stroke-width="3" stroke-linecap="round"/>` +
     `</svg>`
   );
 };
