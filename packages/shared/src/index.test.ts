@@ -18,6 +18,11 @@ import {
   osmExternalIdSchema,
   osmSiteInputSchema,
   overpassResponseSchema,
+  photoSchema,
+  proposalSchema,
+  SITE_LIMITS,
+  siteInputSchema,
+  sitePatchSchema,
   siteSchema,
   siteSummarySchema,
   translate,
@@ -282,6 +287,10 @@ describe("site schemas", () => {
       name: null,
       location,
       equipment: ["pull_up_bar"],
+      description: null,
+      address: null,
+      photoId: null,
+      source: "osm",
       distanceMeters: 0,
     };
 
@@ -289,6 +298,24 @@ describe("site schemas", () => {
     expect(() => siteSchema.parse({ ...site, distanceMeters: -1 })).toThrow();
     expect(() => siteSchema.parse({ ...site, equipment: ["unknown"] })).toThrow();
     expect(() => siteSchema.parse({ ...site, internal: true })).toThrow();
+    expect(() => siteSchema.parse({ ...site, source: "wikidata" })).toThrow();
+  });
+
+  it("validates a site added in the app: no external id, source user", () => {
+    const site = {
+      id: "123e4567-e89b-42d3-a456-426614174000",
+      externalId: null,
+      city: "minsk",
+      name: "Турники у школы",
+      location,
+      equipment: ["pull_up_bar"],
+      description: "Два турника и брусья.",
+      address: "ул. Школьная, 21",
+      photoId: "223e4567-e89b-42d3-a456-426614174000",
+      source: "user",
+    };
+
+    expect(siteSummarySchema.parse(site)).toEqual(site);
   });
 
   it("validates normalized OSM input and string-only source tags", () => {
@@ -315,6 +342,10 @@ describe("site schemas", () => {
       name: null,
       location,
       equipment: ["pull_up_bar"],
+      description: null,
+      address: null,
+      photoId: null,
+      source: "osm",
     };
 
     expect(siteSummarySchema.parse(summary)).toEqual(summary);
@@ -377,5 +408,99 @@ describe("bbox schemas", () => {
       "rings",
     ]);
     expect(() => equipmentFilterSchema.parse(["unknown"])).toThrow();
+  });
+});
+
+describe("site form schemas", () => {
+  const location = { lon: 27.57, lat: 53.905 };
+
+  it("siteInputSchema fills the optional fields and trims the name", () => {
+    expect(siteInputSchema.parse({ name: "  Турники у школы  ", location })).toEqual({
+      name: "Турники у школы",
+      description: "",
+      address: null,
+      location,
+      equipment: [],
+    });
+  });
+
+  it("siteInputSchema removes repeated equipment", () => {
+    const input = siteInputSchema.parse({
+      name: "Площадка",
+      location,
+      equipment: ["rings", "pull_up_bar", "rings"],
+    });
+
+    expect(input.equipment).toEqual(["rings", "pull_up_bar"]);
+  });
+
+  it("siteInputSchema rejects bad names, unknown equipment and foreign fields", () => {
+    expect(() => siteInputSchema.parse({ name: "   ", location })).toThrow();
+    expect(() =>
+      siteInputSchema.parse({ name: "x".repeat(SITE_LIMITS.name + 1), location }),
+    ).toThrow();
+    expect(() =>
+      siteInputSchema.parse({ name: "x".repeat(SITE_LIMITS.name), location }),
+    ).not.toThrow();
+    expect(() =>
+      siteInputSchema.parse({
+        name: "Площадка",
+        location,
+        description: "x".repeat(SITE_LIMITS.description + 1),
+      }),
+    ).toThrow();
+    expect(() =>
+      siteInputSchema.parse({ name: "Площадка", location, address: "x".repeat(SITE_LIMITS.address + 1) }),
+    ).toThrow();
+    expect(() =>
+      siteInputSchema.parse({ name: "Площадка", location, equipment: ["unknown"] }),
+    ).toThrow();
+    expect(() => siteInputSchema.parse({ name: "Площадка", location, source: "osm" })).toThrow();
+  });
+
+  it("sitePatchSchema takes any subset of the fields and refuses an empty patch", () => {
+    expect(sitePatchSchema.parse({ name: "Новое название" })).toEqual({
+      name: "Новое название",
+    });
+    expect(sitePatchSchema.parse({ address: null })).toEqual({ address: null });
+    expect(() => sitePatchSchema.parse({})).toThrow();
+
+    // Значения по умолчанию в правку не попадают: иначе пустая правка стирала бы
+    // описание, адрес и снаряды.
+    expect(sitePatchSchema.parse({ name: "Новое название" })).not.toHaveProperty("description");
+    expect(sitePatchSchema.parse({ name: "Новое название" })).not.toHaveProperty("equipment");
+  });
+});
+
+describe("proposal and photo schemas", () => {
+  it("proposalSchema turns API dates into Date objects", () => {
+    const proposal = proposalSchema.parse({
+      id: "123e4567-e89b-42d3-a456-426614174000",
+      name: "Новая площадка у реки",
+      description: null,
+      address: "ул. Речная, 8",
+      location: { lon: 27.57, lat: 53.905 },
+      equipment: ["pull_up_bar"],
+      photoId: null,
+      status: "pending",
+      createdAt: "2026-12-06T12:00:00.000Z",
+      decidedAt: null,
+      siteId: null,
+    });
+
+    expect(proposal.createdAt).toEqual(new Date("2026-12-06T12:00:00.000Z"));
+    expect(proposal.status).toBe("pending");
+    expect(() => proposalSchema.parse({ ...proposal, status: "published" })).toThrow();
+  });
+
+  it("photoSchema requires positive dimensions", () => {
+    const photo = { id: "123e4567-e89b-42d3-a456-426614174000", sizeBytes: 2048 };
+
+    expect(photoSchema.parse({ ...photo, width: 1280, height: 960 })).toMatchObject({
+      width: 1280,
+      height: 960,
+    });
+    expect(() => photoSchema.parse({ ...photo, width: 0, height: 960 })).toThrow();
+    expect(() => photoSchema.parse({ ...photo, width: 1280, height: 960, data: "x" })).toThrow();
   });
 });

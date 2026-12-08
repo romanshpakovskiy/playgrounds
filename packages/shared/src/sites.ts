@@ -2,19 +2,31 @@ import { z } from "zod";
 
 import { equipmentSchema } from "./equipment";
 import { coordinateSchema } from "./geo";
+import { siteSourceSchema } from "./proposals";
 
+/** Объект в OpenStreetMap: `node/123`. У собственных площадок его нет. */
 export const osmExternalIdSchema = z
   .string()
   .regex(/^(node|way|relation)\/\d+$/);
 
-export const siteSchema = z
+/** Площадка, как её видит карта и карточка (спецификация 0004). */
+export const siteSummarySchema = z
   .object({
     id: z.uuid(),
-    externalId: osmExternalIdSchema,
+    externalId: osmExternalIdSchema.nullable(),
     city: z.string().min(1),
     name: z.string().nullable(),
     location: coordinateSchema,
     equipment: z.array(equipmentSchema),
+    description: z.string().nullable(),
+    address: z.string().nullable(),
+    photoId: z.uuid().nullable(),
+    source: siteSourceSchema,
+  })
+  .strict();
+
+export const siteSchema = siteSummarySchema
+  .extend({
     distanceMeters: z.number().finite().nonnegative(),
   })
   .strict();
@@ -27,17 +39,6 @@ export const osmSiteInputSchema = z
     location: coordinateSchema,
     equipment: z.array(equipmentSchema),
     sourceTags: z.record(z.string(), z.string()),
-  })
-  .strict();
-
-export const siteSummarySchema = z
-  .object({
-    id: z.uuid(),
-    externalId: osmExternalIdSchema,
-    city: z.string().min(1),
-    name: z.string().nullable(),
-    location: coordinateSchema,
-    equipment: z.array(equipmentSchema),
   })
   .strict();
 

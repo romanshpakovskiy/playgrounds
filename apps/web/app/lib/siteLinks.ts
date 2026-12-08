@@ -20,6 +20,12 @@ export const equipmentLabels = (equipment: readonly Equipment[]): string[] =>
 export const osmObjectUrl = (externalId: string): string =>
   `https://www.openstreetmap.org/${externalId}`;
 
+/** Площадка, загруженная из OpenStreetMap: у неё есть объект, на который можно сослаться. */
+export type OsmSite = SiteSummary & { externalId: string };
+
+export const isOsmSite = (site: SiteSummary): site is OsmSite =>
+  site.externalId !== null;
+
 export type RouteLink = Readonly<{
   /** Он же — ключ подписи в i18n: map.details.route.<id>. */
   id: "yandex" | "twogis" | "google";
@@ -48,7 +54,7 @@ export const routeLinks = (site: SiteSummary): readonly RouteLink[] => {
  * заменяются закодированным текстом. В обращении только публичные факты о площадке —
  * идентификатор и ссылка в OSM; положение устройства в него не попадает.
  */
-export const reportUrl = (template: string, site: SiteSummary): string => {
+export const reportUrl = (template: string, site: OsmSite): string => {
   const label = site.name ?? site.externalId;
   const title = site.name
     ? `Ошибка в данных: ${site.name} (${site.externalId})`

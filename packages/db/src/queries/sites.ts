@@ -7,6 +7,7 @@ import {
   osmExternalIdSchema,
   osmSiteInputSchema,
   siteSchema,
+  siteSourceSchema,
   siteSummarySchema,
   type BboxQuery,
   type NearbyQuery,
@@ -19,23 +20,62 @@ import { z } from "zod";
 
 import type { QueryExecutor } from "../connection";
 
-const nearbySiteRowSchema = z
+/** PostGIS отдаёт долготу и широту отдельными столбцами; публичная форма — объект `location`. */
+const toLocation = <Row extends { lon: number; lat: number }>({
+  lon,
+  lat,
+  ...row
+}: Row) => ({
+  ...row,
+  location: coordinateSchema.parse({ lon, lat }),
+});
+
+/**
+ * Столбцы площадки в публичной форме (спецификация 0004). Ими пользуются и чтение
+ * гостя, и админка — `RETURNING` после записи возвращает ту же форму.
+ * `alias` — имя таблицы в запросе; подставляется только из кода.
+ */
+export const siteColumns = (alias = "sites"): SQL => sql`
+  ${sql.raw(alias)}.id AS id,
+  ${sql.raw(alias)}.external_id AS "externalId",
+  ${sql.raw(alias)}.city AS city,
+  ${sql.raw(alias)}.name AS name,
+  ST_X(${sql.raw(alias)}.location::geometry) AS lon,
+  ST_Y(${sql.raw(alias)}.location::geometry) AS lat,
+  ${sql.raw(alias)}.equipment AS equipment,
+  ${sql.raw(alias)}.description AS description,
+  ${sql.raw(alias)}.address AS address,
+  ${sql.raw(alias)}.photo_id AS "photoId",
+  ${sql.raw(alias)}.source AS source
+`;
+
+const siteRowSchema = z
   .object({
     id: z.uuid(),
-    externalId: osmExternalIdSchema,
+    externalId: osmExternalIdSchema.nullable(),
     city: z.string().min(1),
     name: z.string().nullable(),
     lon: z.coerce.number(),
     lat: z.coerce.number(),
     equipment: z.array(equipmentSchema),
-    distanceMeters: z.coerce.number(),
+    description: z.string().nullable(),
+    address: z.string().nullable(),
+    photoId: z.uuid().nullable(),
+    source: siteSourceSchema,
   })
-  .strict()
-  .transform(({ lon, lat, ...row }) => ({
-    ...row,
-    location: coordinateSchema.parse({ lon, lat }),
-  }))
+  .strict();
+
+const bboxSiteRowSchema = siteRowSchema
+  .transform(toLocation)
+  .pipe(siteSummarySchema);
+
+const nearbySiteRowSchema = siteRowSchema
+  .extend({ distanceMeters: z.coerce.number() })
+  .transform(toLocation)
   .pipe(siteSchema);
+
+/** Удалённые площадки публично невидимы (ADR 0005) — условие каждого читающего запроса. */
+const visibleSite = sql`sites.deleted_at IS NULL`;
 
 export const buildNearbySitesQuery = (input: NearbyQuery): SQL => {
   const { lon, lat, radius, limit } = nearbyQuerySchema.parse(input);
@@ -45,17 +85,12 @@ export const buildNearbySitesQuery = (input: NearbyQuery): SQL => {
       SELECT ST_SetSRID(ST_MakePoint(${lon}, ${lat}), 4326)::geography AS location
     )
     SELECT
-      sites.id AS id,
-      sites.external_id AS "externalId",
-      sites.city AS city,
-      sites.name AS name,
-      ST_X(sites.location::geometry) AS lon,
-      ST_Y(sites.location::geometry) AS lat,
-      sites.equipment AS equipment,
+      ${siteColumns()},
       ST_Distance(sites.location, target.location) AS "distanceMeters"
     FROM sites
     CROSS JOIN target
     WHERE ST_DWithin(sites.location, target.location, ${radius})
+      AND ${visibleSite}
     ORDER BY sites.location <-> target.location
     LIMIT ${limit}
   `;
@@ -98,7 +133,7 @@ export const buildOsmSitesUpsertQuery = (
       external_id, city, name, location, equipment, source_tags
     )
     VALUES ${values}
-    ON CONFLICT (external_id) DO UPDATE SET
+    ON CONFLICT (external_id) WHERE external_id IS NOT NULL DO UPDATE SET
       city = EXCLUDED.city,
       name = EXCLUDED.name,
       location = EXCLUDED.location,
@@ -155,23 +190,6 @@ export const deleteSitesMissingFromSnapshot = async (
   return z.array(z.object({ id: z.uuid() })).parse(rows).length;
 };
 
-const bboxSiteRowSchema = z
-  .object({
-    id: z.uuid(),
-    externalId: osmExternalIdSchema,
-    city: z.string().min(1),
-    name: z.string().nullable(),
-    lon: z.coerce.number(),
-    lat: z.coerce.number(),
-    equipment: z.array(equipmentSchema),
-  })
-  .strict()
-  .transform(({ lon, lat, ...row }) => ({
-    ...row,
-    location: coordinateSchema.parse({ lon, lat }),
-  }))
-  .pipe(siteSummarySchema);
-
 export const buildSitesInBoundingBoxQuery = (input: BboxQuery): SQL => {
   const { west, south, east, north, equipment, limit } =
     bboxQuerySchema.parse(input);
@@ -179,6 +197,7 @@ export const buildSitesInBoundingBoxQuery = (input: BboxQuery): SQL => {
 
   const conditions = [
     sql`sites.location && ST_MakeEnvelope(${west}, ${south}, ${east}, ${north}, 4326)::geography`,
+    visibleSite,
   ];
 
   if (equipmentFilter) {
@@ -188,14 +207,7 @@ export const buildSitesInBoundingBoxQuery = (input: BboxQuery): SQL => {
   }
 
   return sql`
-    SELECT
-      sites.id AS id,
-      sites.external_id AS "externalId",
-      sites.city AS city,
-      sites.name AS name,
-      ST_X(sites.location::geometry) AS lon,
-      ST_Y(sites.location::geometry) AS lat,
-      sites.equipment AS equipment
+    SELECT ${siteColumns()}
     FROM sites
     WHERE ${sql.join(conditions, sql` AND `)}
     LIMIT ${limit}
@@ -211,4 +223,24 @@ export const findSitesInBoundingBox = async (
 ): Promise<SiteSummary[]> => {
   const rows = await executor.execute(buildSitesInBoundingBoxQuery(input));
   return parseBboxSiteRows(rows);
+};
+
+/** Карточка одной площадки по идентификатору; удалённая и неизвестная не находятся. */
+export const buildSiteByIdQuery = (id: string): SQL => {
+  const siteId = z.uuid().parse(id);
+
+  return sql`
+    SELECT ${siteColumns()}
+    FROM sites
+    WHERE sites.id = ${siteId}
+      AND ${visibleSite}
+  `;
+};
+
+export const findSiteById = async (
+  executor: QueryExecutor,
+  id: string,
+): Promise<SiteSummary | null> => {
+  const rows = await executor.execute(buildSiteByIdQuery(id));
+  return parseBboxSiteRows(rows)[0] ?? null;
 };

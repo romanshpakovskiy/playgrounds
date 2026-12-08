@@ -7,6 +7,7 @@ import * as schema from "../schema";
 import {
   deleteSitesMissingFromSnapshot,
   findNearbySites,
+  findSiteById,
   findSitesInBoundingBox,
   upsertOsmSites,
 } from "./sites";
@@ -92,6 +93,14 @@ describePostgis("PostGIS sites queries", () => {
     expect(firstResult[1]?.equipment).toEqual([]);
     const originalId = firstResult[0]?.id;
 
+    // Площадка из OSM: описания, адреса и фото нет, источник — osm (спецификация 0004).
+    expect(firstResult[0]).toMatchObject({
+      source: "osm",
+      description: null,
+      address: null,
+      photoId: null,
+    });
+
     expect(
       await upsertOsmSites(database, [
         { ...center, name: "Updated site", equipment: ["dip_bars"] },
@@ -171,5 +180,27 @@ describePostgis("PostGIS sites queries", () => {
       ]),
     ).toBe(0);
     await expect(deleteSitesMissingFromSnapshot(database, "minsk", [])).rejects.toThrow();
+  });
+
+  it("finds one site by id and nothing for an unknown id", async () => {
+    const database = getDatabase();
+    await upsertOsmSites(database, [center]);
+    const [site] = await findSitesInBoundingBox(database, {
+      west: 27.55,
+      south: 53.9,
+      east: 27.57,
+      north: 53.91,
+      limit: 50,
+    });
+
+    expect(site).toBeDefined();
+    if (!site) {
+      throw new Error("Expected the OSM site in the bounding box");
+    }
+    expect(await findSiteById(database, site.id)).toEqual(site);
+    expect(
+      await findSiteById(database, "123e4567-e89b-42d3-a456-426614174000"),
+    ).toBeNull();
+    await expect(findSiteById(database, "node/1001")).rejects.toThrow();
   });
 });

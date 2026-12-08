@@ -8,24 +8,47 @@ import { describe, expect, it } from "vitest";
 import {
   MAP_FETCH_LIMIT,
   equipmentLabels,
+  isOsmSite,
   osmObjectUrl,
   reportUrl,
   routeLinks,
+  type OsmSite,
 } from "./siteLinks";
 
-const site: SiteSummary = {
+const site: OsmSite = {
   id: "123e4567-e89b-42d3-a456-426614174000",
   externalId: "node/123",
   city: "minsk",
   name: "Турник у парка",
   location: { lon: 27.5615, lat: 53.9045 },
   equipment: ["pull_up_bar"],
+  description: null,
+  address: null,
+  photoId: null,
+  source: "osm",
 };
+
+const ownSite: SiteSummary = { ...site, externalId: null, source: "user" };
 
 describe("osmObjectUrl", () => {
   it("points to the OSM object by its external id", () => {
     expect(osmObjectUrl("node/123")).toBe("https://www.openstreetmap.org/node/123");
     expect(osmObjectUrl("way/45")).toBe("https://www.openstreetmap.org/way/45");
+  });
+});
+
+describe("isOsmSite", () => {
+  it("separates sites loaded from OSM from the ones added in the app", () => {
+    expect(isOsmSite(site)).toBe(true);
+    expect(isOsmSite(ownSite)).toBe(false);
+  });
+
+  it("builds route links for a site added in the app as well", () => {
+    expect(routeLinks(ownSite).map((link) => link.id)).toEqual([
+      "yandex",
+      "twogis",
+      "google",
+    ]);
   });
 });
 
