@@ -2,14 +2,24 @@ import { createProposal, getDb } from "@playgrounds/db";
 import type { PhotoContent } from "@playgrounds/db";
 import { PhotoError, processPhoto, type ProcessedPhoto } from "@playgrounds/images";
 import {
+  isWithinPilotCity,
+  PROPOSAL_RULES,
   SITE_LIMITS,
   siteInputSchema,
   toProposalFieldErrors,
   type ProposalFieldError,
   type SiteInput,
 } from "@playgrounds/shared";
+import { randomUUID } from "node:crypto";
+
+import {
+  createProposalRateLimiter,
+  type ProposalRateLimiter,
+  type ProposalRateLimitResult,
+} from "../../../lib/proposals/rateLimit";
 
 export const dynamic = "force-dynamic";
+export const runtime = "nodejs";
 
 /**
  * Больше этого объёма запрос не читается: в форме нет ничего крупнее фото. Само ограничение
@@ -31,25 +41,33 @@ const NOT_A_FORM: ProposalFieldError = {
   message: "The body must be a multipart form.",
 };
 
+const OUTSIDE_CITY: ProposalFieldError = {
+  field: "location",
+  reason: "outside_city",
+  message: "The point is outside the pilot city.",
+};
+
 export type PhotoProcessor = (bytes: Uint8Array) => Promise<ProcessedPhoto>;
 export type ProposalSaver = (
   input: SiteInput,
   photo: PhotoContent | null,
 ) => Promise<{ id: string }>;
-/** Допуск перед сохранением: false — заявка не принимается (429). */
-export type ProposalGuard = (request: Request) => Promise<boolean>;
+/** Идентификатор «успешной» заявки: настоящим даёт база, поддельным — генератор. */
+export type ProposalIdGenerator = () => string;
 
 export type ProposalRouteDependencies = {
   processor: PhotoProcessor;
   saver: ProposalSaver;
-  guard: ProposalGuard;
+  /** Durable-лимит заявок с одного адреса (ADR 0008). */
+  limiter: ProposalRateLimiter;
+  newId: ProposalIdGenerator;
 };
 
 const defaultDependencies: ProposalRouteDependencies = {
   processor: (bytes) => processPhoto(bytes),
   saver: (input, photo) => createProposal(getDb(), input, photo),
-  // Лимит заявок с одного адреса появится в TASK-43; сейчас принимается каждая заявка.
-  guard: async () => true,
+  limiter: createProposalRateLimiter(),
+  newId: randomUUID,
 };
 
 const reject = (errors: ProposalFieldError[]): Response =>
@@ -84,9 +102,35 @@ const parseData = (value: FormDataEntryValue | null): ParsedData => {
 };
 
 /**
- * Заявка посетителя на новую площадку: `multipart/form-data` с полем `data` (JSON) и
- * необязательным файлом `photo`. Фото перекодируется до сохранения, заявка и фото
- * записываются одной транзакцией. Отказ по данным — 400 с перечнем ошибок полей.
+ * Простые скрипты выдают себя ловушкой или скоростью (ADR 0008): скрытое поле `website`
+ * заполнено, времени `elapsedMs` нет, или с открытия формы прошло меньше трёх секунд.
+ * Время считается от открытия формы, а не от прихода запроса, поэтому медленная сеть
+ * ложных отказов не даёт.
+ */
+const looksAutomated = (form: FormData): boolean => {
+  const honeypot = form.get(PROPOSAL_RULES.honeypotField);
+  if (typeof honeypot === "string" && honeypot.trim().length > 0) {
+    return true;
+  }
+  const elapsed = form.get(PROPOSAL_RULES.elapsedField);
+  const milliseconds = typeof elapsed === "string" ? Number(elapsed) : Number.NaN;
+  return !Number.isFinite(milliseconds) || milliseconds < PROPOSAL_RULES.minFillMs;
+};
+
+const limitResponse = (result: Extract<ProposalRateLimitResult, { status: "limited" }>): Response =>
+  Response.json(
+    { error: "proposal_limit_exceeded" },
+    {
+      status: 429,
+      headers: { ...JSON_HEADERS, "Retry-After": String(result.retryAfterSeconds) },
+    },
+  );
+
+/**
+ * Заявка посетителя на новую площадку: `multipart/form-data` с полем `data` (JSON),
+ * служебными полями антибота и необязательным файлом `photo`. Порядок защиты (ADR 0008):
+ * объём → форма → схема → антибот → границы города → лимит → фото → сохранение.
+ * Отказ по данным — 400 с перечнем ошибок полей; от антибота ответ неотличим от успеха.
  */
 export async function handleProposalPost(
   request: Request,
@@ -110,8 +154,23 @@ export async function handleProposalPost(
     return reject(data.errors);
   }
 
-  if (!(await deps.guard(request))) {
-    return Response.json({ error: "proposal_limit_exceeded" }, { status: 429, headers: JSON_HEADERS });
+  if (looksAutomated(form)) {
+    // Ответ совпадает с успехом: бот не узнаёт, что его отклонили. Ни фото, ни лимитера,
+    // ни записи — дорогая работа для спама не делается, в логи ничего не пишется.
+    return Response.json({ id: deps.newId() }, { status: 201, headers: JSON_HEADERS });
+  }
+
+  if (!isWithinPilotCity(data.input.location)) {
+    return reject([OUTSIDE_CITY]);
+  }
+
+  const limit = await deps.limiter(request);
+  if (limit.status === "unavailable") {
+    // Секрет не задан или база недоступна: форма закрыта, а не открыта настежь.
+    return Response.json({ error: "proposal_rate_limit_unavailable" }, { status: 503, headers: JSON_HEADERS });
+  }
+  if (limit.status === "limited") {
+    return limitResponse(limit);
   }
 
   let photo: PhotoContent | null = null;

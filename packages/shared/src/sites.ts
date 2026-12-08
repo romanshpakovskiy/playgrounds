@@ -47,6 +47,12 @@ export const osmSiteInputSchema = z
 
 export const equipmentFilterSchema = z.array(equipmentSchema);
 
+/** Ответ `GET /api/sites`: площадки рядом с точкой, каждая — со своим расстоянием. */
+export const sitesResponseSchema = z
+  .object({ sites: z.array(siteSchema) })
+  .strict();
+export type SitesResponse = z.infer<typeof sitesResponseSchema>;
+
 export type Site = z.infer<typeof siteSchema>;
 export type OsmSiteInput = z.infer<typeof osmSiteInputSchema>;
 export type SiteSummary = z.infer<typeof siteSummarySchema>;

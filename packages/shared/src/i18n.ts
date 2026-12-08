@@ -95,9 +95,12 @@ export const messages = {
   "form.error.too_long": "Слишком длинное значение.",
   "form.error.unknown_value": "Выберите снаряды из списка.",
   "form.error.invalid_value": "Укажите точку на карте.",
+  "form.error.outside_city": "Точка за пределами Минска. Выберите точку на карте в пределах города.",
   "form.error.photo_too_large": "Файл больше 8 МБ.",
   "form.error.photo_type": "Нужно изображение JPEG, PNG или WebP.",
   "form.error.photo_broken": "Файл повреждён или не является изображением.",
+  "form.duplicateHint":
+    "Похоже, здесь уже есть площадка: «{name}» — {meters} м. Проверьте, не дубль ли это. Отправить всё равно можно.",
   "game.title": "Подтягивания",
   "game.description":
     "Мини-игра: подтяни человечка на турнике как можно больше раз.",

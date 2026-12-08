@@ -116,6 +116,17 @@ docker exec -i playgrounds-db-1 psql -U pullup -d playgrounds \
 
 Для базы, в которую загружали только импорт из OSM, ожидается `osm | 315`, `proposals | 0`, `photos | 0`. Если команда упала или числа другие — вернуть снимок командой из шага 5 и перезапустить приложение, как написано там же.
 
+**0002 — счётчик лимита заявок (применена 2026-12-09, снимок `playgrounds-2026-12-09-before-0002.dump`).** Решение — ADR 0008. Создана таблица `proposal_rate_limits` (`key` — HMAC от IP с секретом, `window_started_at`, `count`) и индекс по времени окна: durable-лимит «5 заявок в час с одного адреса» для публичной формы. Существующие данные не меняются; сам адрес посетителя в базе не появляется.
+
+После применения в `.env` production обязательна переменная `PROPOSAL_RATE_LIMIT_SECRET` — без неё `POST /api/proposals` отвечает `503` и заявок не принимает (fail closed, как вход без `ADMIN_*`). В development и тестах без переменной используется фиксированный секрет. Проверка после применения:
+
+```bash
+docker exec -i playgrounds-db-1 psql -U pullup -d playgrounds \
+  -c "SELECT count(*) AS rate_limits FROM proposal_rate_limits"
+```
+
+Ожидается `rate_limits | 0`: окно создаётся первой заявкой.
+
 ## Для базы вне Docker
 
 Те же действия с локальными `psql`, `pg_dump` и `pg_restore`: `psql "$DATABASE_URL" -f packages/etl/sql/check-sites.sql`, `pg_dump "$DATABASE_URL" -Fc > файл.dump`, возврат — та же команда `pg_restore` с `-d "$DATABASE_URL"` и именем файла вместо перенаправления. Если база поддерживает ветки (Neon), снимок удобнее делать веткой — и закрывать её после успешной проверки.

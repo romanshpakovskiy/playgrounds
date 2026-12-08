@@ -35,10 +35,12 @@ import {
   insertSite,
   updateSite,
 } from "./queries/siteEdits";
-import { photos, siteProposals, sites } from "./schema";
+import { consumeProposalRateLimit } from "./queries/rateLimits";
+import { photos, proposalRateLimits, siteProposals, sites } from "./schema";
 
 export {
   checkDatabaseHealth,
+  consumeProposalRateLimit,
   createOwnSite,
   createProposal,
   decideProposal,
@@ -58,6 +60,7 @@ export {
   photos,
   ProposalAlreadyDecidedError,
   ProposalNotFoundError,
+  proposalRateLimits,
   siteProposals,
   sites,
   syncOsmSnapshot,
@@ -68,6 +71,10 @@ export type { OsmSyncResult } from "./queries/sites";
 export type { PhotoContent, StoredPhoto } from "./queries/photos";
 export type { ProposalDecision } from "./queries/proposals";
 export type { SiteFields, SitePatch, SitePhotoChange } from "./queries/siteEdits";
+export type {
+  ConsumeProposalRateLimitInput,
+  ProposalRateLimitDecision,
+} from "./queries/rateLimits";
 export type {
   NewPhotoRecord,
   NewSiteProposalRecord,
