@@ -2,12 +2,15 @@
 
 import {
   EQUIPMENT_VALUES,
+  formatMessage,
+  isWithinPilotCity,
+  messages,
+  PROPOSAL_RULES,
   SITE_LIMITS,
   type Coordinate,
   type Equipment,
   type ProposalField,
   type ProposalFieldReason,
-  messages,
 } from "@playgrounds/shared";
 import {
   useEffect,
@@ -20,7 +23,12 @@ import {
   type RefObject,
 } from "react";
 
-import { photoIssue, sendProposal } from "@/app/lib/proposals";
+import {
+  findNearbyDuplicate,
+  photoIssue,
+  sendProposal,
+  type NearbyDuplicate,
+} from "@/app/lib/proposals";
 import { MapPinIcon, PhotoIcon } from "./icons";
 import styles from "./MapView.module.css";
 
@@ -86,6 +94,15 @@ export function ProposalForm({
   const [isSending, setIsSending] = useState(false);
   const [fieldIssues, setFieldIssues] = useState<FieldIssue[]>([]);
   const [formError, setFormError] = useState<FormError | null>(null);
+  /** Значение скрытой ловушки: человек его не видит, скрипт заполняет всё подряд (ADR 0008). */
+  const [website, setWebsite] = useState("");
+  /** Ответ поиска дубля для конкретной точки; сменили точку — ответ больше не про неё. */
+  const [duplicateForPoint, setDuplicateForPoint] = useState<{
+    point: Coordinate;
+    duplicate: NearbyDuplicate;
+  } | null>(null);
+  /** Время от открытия формы: быстрее трёх секунд заполняет скрипт, а не человек. */
+  const openedAtRef = useRef<number | null>(null);
 
   const titleId = useId();
   const fieldId = useId();
@@ -108,6 +125,10 @@ export function ProposalForm({
     }
     if (!dialog.open) {
       dialog.showModal();
+    }
+    // Часы формы стартуют при открытии окна, а не при рендере: Date.now в рендере нечиста.
+    if (openedAtRef.current === null) {
+      openedAtRef.current = Date.now();
     }
     if (pickedBeforeRef.current) {
       pointRef.current?.focus();
@@ -134,9 +155,30 @@ export function ProposalForm({
   const clearFieldIssue = (field: ProposalField) =>
     setFieldIssues((current) => current.filter((issue) => issue.field !== field));
 
+  // После выбора точки — поиск возможного дубля тем же публичным запросом, что и карта
+  // (ADR 0008). Ответ хранится вместе со своей точкой: сменили точку — подсказка скрыта,
+  // устаревший ответ показать нельзя.
+  useEffect(() => {
+    if (point === null || !isWithinPilotCity(point)) {
+      return;
+    }
+    void findNearbyDuplicate(point).then((found) => {
+      if (found !== null) {
+        setDuplicateForPoint({ point, duplicate: found });
+      }
+    });
+  }, [point]);
+
+  const duplicate =
+    duplicateForPoint !== null && duplicateForPoint.point === point
+      ? duplicateForPoint.duplicate
+      : null;
+
   const hasName = name.trim().length > 0;
   const hasPoint = point !== null;
-  const canSubmit = hasName && hasPoint && !isSending;
+  // Точка вне города пилота: сервер такую заявку отклонит, отправка недоступна.
+  const pointOutsideCity = point !== null && !isWithinPilotCity(point);
+  const canSubmit = hasName && hasPoint && !pointOutsideCity && !isSending;
   // Подсказка о правилах видна, когда отправка недоступна, а заполнение уже начато: есть только
   // название или только точка.
   const showRequiredHint = hasName !== hasPoint;
@@ -202,6 +244,8 @@ export function ProposalForm({
         equipment,
       },
       photo,
+      // Время считается от открытия формы, а не от клика: медленная сеть в счёт не идёт.
+      { elapsedMs: Date.now() - (openedAtRef.current ?? Date.now()), website },
     );
     setIsSending(false);
 
@@ -219,8 +263,12 @@ export function ProposalForm({
     setFormError("invalid");
   };
 
-  const renderFieldError = (field: ProposalField) => {
-    const reason = reasonOf(field);
+  // Ошибка точки — из двух источников: отказ сервера по своему коду и точка вне города.
+  const locationReason: ProposalFieldReason | undefined = pointOutsideCity
+    ? "outside_city"
+    : reasonOf("location");
+
+  const renderFieldError = (field: ProposalField, reason = reasonOf(field)) => {
     if (!reason) {
       return null;
     }
@@ -231,7 +279,8 @@ export function ProposalForm({
     );
   };
 
-  const isInvalid = (field: ProposalField) => reasonOf(field) !== undefined;
+  const isInvalid = (field: ProposalField) =>
+    field === "location" ? locationReason !== undefined : reasonOf(field) !== undefined;
 
   return (
     <dialog
@@ -376,14 +425,25 @@ export function ProposalForm({
               className={
                 hasPoint ? `${styles.pointButton} ${styles.pointButtonPicked}` : styles.pointButton
               }
-              aria-describedby={pointLabelId}
+              aria-describedby={[pointLabelId, isInvalid("location") ? errorId("location") : ""]
+                .filter(Boolean)
+                .join(" ")}
               onClick={handlePickPoint}
               data-testid="proposal-point"
             >
               <MapPinIcon />
               {hasPoint ? messages["form.pointPicked"] : messages["form.point"]}
             </button>
-            {renderFieldError("location")}
+            {renderFieldError("location", locationReason)}
+            {/* Подсказка о возможном дубле не блокирует отправку: рядом бывает и вторая площадка. */}
+            {duplicate && !pointOutsideCity && (
+              <p className={styles.fieldNote} data-testid="proposal-duplicate-hint">
+                {formatMessage("form.duplicateHint", {
+                  name: duplicate.name ?? messages["app.noName"],
+                  meters: Math.max(1, Math.round(duplicate.distanceMeters)),
+                })}
+              </p>
+            )}
           </div>
 
           <div className={styles.field}>
@@ -405,6 +465,19 @@ export function ProposalForm({
             </div>
             {renderFieldError("equipment")}
           </div>
+
+          {/* Ловушка для скриптов: человек поля не видит и не заполняет (ADR 0008). */}
+          <input
+            type="text"
+            name={PROPOSAL_RULES.honeypotField}
+            className={styles.srOnly}
+            tabIndex={-1}
+            autoComplete="off"
+            aria-hidden="true"
+            data-testid="proposal-website"
+            value={website}
+            onChange={(event) => setWebsite(event.target.value)}
+          />
 
         </div>
 

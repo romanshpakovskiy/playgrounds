@@ -1,10 +1,10 @@
 ---
 id: TASK-42
 title: R1.6 Форма «Предложить площадку» с точкой на карте
-status: In Review
+status: Done
 assignee: []
 created_date: '2026-12-06T13:04:00Z'
-updated_date: '2026-12-07T21:04:00Z'
+updated_date: '2026-12-08T23:09:00Z'
 labels:
   - web
   - api

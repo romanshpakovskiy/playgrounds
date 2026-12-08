@@ -1,5 +1,7 @@
 import { createHmac, hkdfSync } from "node:crypto";
 
+import { clientIp } from "../request";
+
 /**
  * Лимит неудачных попыток входа (ADR 0007): in-memory Map на инстанс, ключ — HMAC(секрет, IP).
  * IP в открытом виде не хранится и не логируется. Durable-хранилище — задача TASK-43.
@@ -82,29 +84,6 @@ const RATE_LIMIT_LABEL = "rate-limit-v1";
 
 const rateLimitSecret = (passwordHash: string): Buffer =>
   Buffer.from(hkdfSync("sha256", passwordHash, Buffer.alloc(0), RATE_LIMIT_LABEL, 32));
-
-const firstValue = (header: string | null): string | null => {
-  const value = header?.split(",")[0]?.trim();
-  return value !== undefined && value.length > 0 ? value : null;
-};
-
-/** Последнее значение x-forwarded-for добавляет ближайший доверенный прокси. */
-const lastValue = (header: string | null): string | null => {
-  if (header === null) {
-    return null;
-  }
-  const values = header
-    .split(",")
-    .map((value) => value.trim())
-    .filter((value) => value.length > 0);
-  return values.length > 0 ? (values[values.length - 1] ?? null) : null;
-};
-
-/** IP посетителя: x-real-ip, затем последний x-forwarded-for, иначе общий ключ unknown. */
-export const clientIp = (request: Request): string =>
-  firstValue(request.headers.get("x-real-ip")) ??
-  lastValue(request.headers.get("x-forwarded-for")) ??
-  "unknown";
 
 /** Ключ лимита — HMAC(секрет, IP): по карте нельзя восстановить адрес посетителя. */
 export const loginKey = (request: Request, passwordHash: string): string =>

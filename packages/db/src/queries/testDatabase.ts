@@ -40,6 +40,8 @@ export const createTestDatabase = () => {
     await db.execute(sql`DELETE FROM site_proposals`);
     await db.execute(sql`DELETE FROM sites`);
     await db.execute(sql`DELETE FROM photos`);
+    // Счётчики лимита не связаны ключами с заявками — чистим своей командой.
+    await db.execute(sql`DELETE FROM proposal_rate_limits`);
   };
 
   const close = async (): Promise<void> => {

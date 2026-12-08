@@ -1,5 +1,5 @@
 import { closeDb, readProposalForCheck, removePendingProposalForCheck } from "@playgrounds/db";
-import { CITIES, SITE_LIMITS } from "@playgrounds/shared";
+import { CITIES, PROPOSAL_RULES, SITE_LIMITS } from "@playgrounds/shared";
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { config } from "dotenv";
 
@@ -24,6 +24,22 @@ config({ path: "../../.env", quiet: true });
 /** PNG 1×1: настоящего файла достаточно, чтобы сервер перекодировал его в WebP. */
 const PNG_1X1 =
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==";
+
+/** Поля заявки для тестов уровня API: точка — центр Минска, в пределах города. */
+const proposalData = {
+  name: "E2E площадка API",
+  description: "Два турника и брусья, резиновое покрытие.",
+  address: "ул. E2E, 1",
+  location: { lon: CITIES.minsk.center.lon, lat: CITIES.minsk.center.lat },
+  equipment: ["pull_up_bar"],
+};
+
+/** Человек заполняет форму не спеша и не трогает скрытое поле. */
+const humanMultipart = {
+  data: JSON.stringify(proposalData),
+  [PROPOSAL_RULES.elapsedField]: String(PROPOSAL_RULES.minFillMs + 1000),
+  [PROPOSAL_RULES.honeypotField]: "",
+};
 
 const MINUTE = 60_000;
 
@@ -285,75 +301,86 @@ test("an address typed by the visitor is kept; a second pick moves the pin", asy
   expect(Math.abs(tip.y - (y - 90))).toBeLessThan(2);
 });
 
-test("sending creates a pending proposal with the point and the photo, thanks the visitor and leaves the public map unchanged", async ({
-  page,
-}) => {
-  const name = `E2E площадка ${Date.now()}`;
-  let id: string | null = null;
-  try {
-    await openForm(page);
-    await page.getByTestId("proposal-name").fill(name);
-    await page.getByTestId("proposal-description").fill("Два турника и брусья, резиновое покрытие.");
-    await page.getByTestId("proposal-address").fill("ул. E2E, 1");
-    await page
-      .getByTestId("proposal-photo-input")
-      .setInputFiles({ name: "site.png", mimeType: "image/png", buffer: Buffer.from(PNG_1X1, "base64") });
-    await expect(form(page)).toContainText("site.png");
-    await form(page).getByRole("button", { name: "Турник", exact: true }).click();
-    const { x, y } = mapCenter(page);
-    await pickPointAt(page, x, y);
+// Свои адреса на каждый запуск e2e: окно лимита живёт в общей базе целый час,
+// а этот тест отправляет настоящую заявку с браузера.
+test.describe("a real submission from the browser", () => {
+  test.use({ extraHTTPHeaders: { "x-forwarded-for": `198.51.100.${(Date.now() % 250) + 1}` } });
 
-    const created = page.waitForResponse(
-      (response) => response.url().endsWith("/api/proposals") && response.request().method() === "POST",
-    );
-    await submitButton(page).click();
-    const response = await created;
-    expect(response.status()).toBe(201);
-    ({ id } = (await response.json()) as { id: string });
+  test("sending creates a pending proposal with the point and the photo, thanks the visitor and leaves the public map unchanged", async ({
+    page,
+  }) => {
+    const name = `E2E площадка ${Date.now()}`;
+    let id: string | null = null;
+    try {
+      await openForm(page);
+      await page.getByTestId("proposal-name").fill(name);
+      await page.getByTestId("proposal-description").fill("Два турника и брусья, резиновое покрытие.");
+      await page.getByTestId("proposal-address").fill("ул. E2E, 1");
+      await page
+        .getByTestId("proposal-photo-input")
+        .setInputFiles({ name: "site.png", mimeType: "image/png", buffer: Buffer.from(PNG_1X1, "base64") });
+      await expect(form(page)).toContainText("site.png");
+      await form(page).getByRole("button", { name: "Турник", exact: true }).click();
+      const { x, y } = mapCenter(page);
+      await pickPointAt(page, x, y);
 
-    // Посетителя благодарят; форма и черновик уходят, сообщение исчезает само.
-    const notice = page.getByRole("status").filter({ hasText: "Спасибо! Площадка отправлена на проверку" });
-    await expect(notice).toBeVisible();
-    expect(await contrastOf(notice)).toBeGreaterThanOrEqual(4.5);
-    await expect(form(page)).toHaveCount(0);
-    await expect(draftPin(page)).toHaveCount(0);
-    await expect(page.getByTestId("map-root")).toHaveAttribute("data-draft-point", "");
-    await expect(notice).toHaveCount(0, { timeout: 6000 });
-    await expect(page.getByTestId("suggest-site")).toBeFocused();
+      // Защита от скриптов: настоящая отправка занимает больше трёх секунд от открытия
+      // формы, иначе сработал бы антибот и заявка не сохранилась бы.
+      await page.waitForTimeout(PROPOSAL_RULES.minFillMs + 250);
 
-    // Заявка сохранена как ожидающая решения: все поля и перекодированное фото.
-    const { proposal, photoBytes } = await readProposalForCheck(id);
-    expect(proposal).toMatchObject({
-      id,
-      status: "pending",
-      name,
-      description: "Два турника и брусья, резиновое покрытие.",
-      address: "ул. E2E, 1",
-      equipment: ["pull_up_bar"],
-      siteId: null,
-      decidedAt: null,
-    });
-    expect(proposal?.location.lon).toBeCloseTo(CITIES.minsk.center.lon, 3);
-    expect(proposal?.location.lat).toBeCloseTo(CITIES.minsk.center.lat, 3);
-    expect(proposal?.photoId).toMatch(/^[0-9a-f-]{36}$/);
-    expect(photoBytes).toBeGreaterThan(0);
+      const created = page.waitForResponse(
+        (response) => response.url().endsWith("/api/proposals") && response.request().method() === "POST",
+      );
+      await submitButton(page).click();
+      const response = await created;
+      expect(response.status()).toBe(201);
+      ({ id } = (await response.json()) as { id: string });
 
-    // Публичная карта о заявке не знает: площадки нет, фото не отдаётся.
-    const nearby = await page.request.get(
-      `/api/sites?lon=${CITIES.minsk.center.lon}&lat=${CITIES.minsk.center.lat}&radius=100&limit=100`,
-    );
-    const { sites } = (await nearby.json()) as { sites: { name: string | null }[] };
-    expect(sites.some((site) => site.name === name)).toBe(false);
-    const photo = await page.request.get(`/api/photos/${proposal?.photoId as string}`);
-    expect(photo.status()).toBe(404);
-  } finally {
-    // База остаётся как была: у тестовой заявки нет решений, поэтому её можно убрать.
-    if (id) {
-      expect(await removePendingProposalForCheck(id)).toBe(true);
+      // Посетителя благодарят; форма и черновик уходят, сообщение исчезает само.
+      const notice = page.getByRole("status").filter({ hasText: "Спасибо! Площадка отправлена на проверку" });
+      await expect(notice).toBeVisible();
+      expect(await contrastOf(notice)).toBeGreaterThanOrEqual(4.5);
+      await expect(form(page)).toHaveCount(0);
+      await expect(draftPin(page)).toHaveCount(0);
+      await expect(page.getByTestId("map-root")).toHaveAttribute("data-draft-point", "");
+      await expect(notice).toHaveCount(0, { timeout: 6000 });
+      await expect(page.getByTestId("suggest-site")).toBeFocused();
+
+      // Заявка сохранена как ожидающая решения: все поля и перекодированное фото.
+      const { proposal, photoBytes } = await readProposalForCheck(id);
+      expect(proposal).toMatchObject({
+        id,
+        status: "pending",
+        name,
+        description: "Два турника и брусья, резиновое покрытие.",
+        address: "ул. E2E, 1",
+        equipment: ["pull_up_bar"],
+        siteId: null,
+        decidedAt: null,
+      });
+      expect(proposal?.location.lon).toBeCloseTo(CITIES.minsk.center.lon, 3);
+      expect(proposal?.location.lat).toBeCloseTo(CITIES.minsk.center.lat, 3);
+      expect(proposal?.photoId).toMatch(/^[0-9a-f-]{36}$/);
+      expect(photoBytes).toBeGreaterThan(0);
+
+      // Публичная карта о заявке не знает: площадки нет, фото не отдаётся.
+      const nearby = await page.request.get(
+        `/api/sites?lon=${CITIES.minsk.center.lon}&lat=${CITIES.minsk.center.lat}&radius=100&limit=100`,
+      );
+      const { sites } = (await nearby.json()) as { sites: { name: string | null }[] };
+      expect(sites.some((site) => site.name === name)).toBe(false);
+      const photo = await page.request.get(`/api/photos/${proposal?.photoId as string}`);
+      expect(photo.status()).toBe(404);
+    } finally {
+      // База остаётся как была: у тестовой заявки нет решений, поэтому её можно убрать.
+      if (id) {
+        expect(await removePendingProposalForCheck(id)).toBe(true);
+      }
+      await closeDb();
     }
-    await closeDb();
-  }
+  });
 });
+
 
 const FAILURES = [
   {
@@ -590,4 +617,119 @@ test("on a phone the suggest button stays clear of the map controls and of the n
 
   await suggest.click();
   await expect(form(page)).toBeVisible();
+});
+
+test("a point next to an existing site shows a duplicate hint that does not block sending", async ({
+  page,
+}) => {
+  // Подсказку даёт публичный поиск ближайших площадок — его ответ подменяем.
+  const nearby = {
+    id: "123e4567-e89b-42d3-a456-426614174000",
+    externalId: "node/2001",
+    city: "minsk",
+    name: "Турники у школы",
+    location: { lon: CITIES.minsk.center.lon, lat: CITIES.minsk.center.lat },
+    equipment: ["pull_up_bar"],
+    description: null,
+    address: null,
+    photoId: null,
+    source: "osm",
+    distanceMeters: 31.6,
+  };
+  await page.route(
+    /\/api\/sites\?/,
+    (route) => route.fulfill({ status: 200, json: { sites: [nearby] } }),
+  );
+
+  await openForm(page);
+  await page.getByTestId("proposal-name").fill("Брусья во дворе");
+  const { x, y } = mapCenter(page);
+  await pickPointAt(page, x, y);
+
+  const hint = page.getByTestId("proposal-duplicate-hint");
+  await expect(hint).toBeVisible();
+  await expect(hint).toContainText("Похоже, здесь уже есть площадка: «Турники у школы» — 32 м");
+  await expect(hint).toContainText("Отправить всё равно можно.");
+  expect(await contrastOf(hint)).toBeGreaterThanOrEqual(4.5);
+
+  // Подсказка информирует, а не запрещает: рядом бывает и вторая площадка.
+  await expect(submitButton(page)).toBeEnabled();
+});
+
+test("an automated submission is answered like a success but leaves no proposal", async ({
+  request,
+}) => {
+  const { data } = humanMultipart;
+  const suspicious = [
+    ["a filled honeypot", { [PROPOSAL_RULES.honeypotField]: "http://spam.example" }],
+    ["a too fast submission", { [PROPOSAL_RULES.elapsedField]: "100" }],
+    // Служебных полей нет вовсе — так выглядит запрос, собранный вручную.
+    ["no elapsed time at all", {}],
+  ] as const;
+
+  try {
+    for (const [name, fields] of suspicious) {
+      const response = await request.post("/api/proposals", {
+        multipart: { data, ...fields },
+      });
+      expect(response.status(), name).toBe(201);
+      const { id } = (await response.json()) as { id: string };
+      expect(id, name).toMatch(/^[0-9a-f-]{36}$/);
+      // Ответ неотличим от успеха, но заявки в базе нет.
+      expect((await readProposalForCheck(id)).proposal, name).toBe(null);
+    }
+  } finally {
+    await closeDb();
+  }
+});
+
+test("a point outside the pilot city is refused with a field error", async ({ request }) => {
+  const response = await request.post("/api/proposals", {
+    multipart: {
+      ...humanMultipart,
+      data: JSON.stringify({ ...proposalData, location: { lon: 10, lat: 10 } }),
+    },
+  });
+
+  expect(response.status()).toBe(400);
+  const body = (await response.json()) as {
+    error: string;
+    errors: { field: string; reason: string; message: string }[];
+  };
+  expect(body.error).toBe("invalid_proposal");
+  expect(body.errors).toHaveLength(1);
+  expect(body.errors[0]?.field).toBe("location");
+  expect(body.errors[0]?.reason).toBe("outside_city");
+});
+
+test("more than five proposals from one address are refused with 429 and a retry hint", async ({
+  request,
+}) => {
+  // Свои адреса на каждый запуск: окно лимита живёт в общей базе целый час.
+  const headers = { "x-forwarded-for": `203.0.113.${(Date.now() % 250) + 1}` };
+  const created: string[] = [];
+
+  try {
+    for (let attempt = 0; attempt < PROPOSAL_RULES.maxPerWindow; attempt += 1) {
+      const response = await request.post("/api/proposals", {
+        headers,
+        multipart: humanMultipart,
+      });
+      expect(response.status(), `attempt ${attempt + 1}`).toBe(201);
+      created.push(((await response.json()) as { id: string }).id);
+    }
+
+    const sixth = await request.post("/api/proposals", { headers, multipart: humanMultipart });
+    expect(sixth.status()).toBe(429);
+    expect(await sixth.json()).toEqual({ error: "proposal_limit_exceeded" });
+    const retryAfter = Number(sixth.headers()["retry-after"] ?? 0);
+    expect(retryAfter).toBeGreaterThan(0);
+    expect(retryAfter).toBeLessThanOrEqual(PROPOSAL_RULES.windowMs / 1000);
+  } finally {
+    // База остаётся как была: тестовые заявки убираем.
+    for (const id of created) {
+      expect(await removePendingProposalForCheck(id)).toBe(true);
+    }
+    await closeDb();
+  }
 });

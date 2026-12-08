@@ -17,6 +17,25 @@ export type LockableSiteField = z.infer<typeof lockableSiteFieldSchema>;
 export const proposalStatusSchema = z.enum(["pending", "approved", "rejected"]);
 export type ProposalStatus = z.infer<typeof proposalStatusSchema>;
 
+/**
+ * Правила приёма заявок с одного адреса (спецификация 0004, ADR 0008). Константы общие:
+ * по ним работают клиент, сервер и тесты, поэтому числа не расходятся.
+ */
+export const PROPOSAL_RULES = {
+  /** Сколько заявок принимается за одно окно с одного адреса. */
+  maxPerWindow: 5,
+  /** Окно лимита: час от первой заявки. */
+  windowMs: 60 * 60 * 1000,
+  /** Минимальное время заполнения формы: быстрее заполняет скрипт, а не человек. */
+  minFillMs: 3000,
+  /** Радиус поиска возможного дубля вокруг точки. */
+  duplicateRadiusMeters: 50,
+  /** Скрытое поле-ловушка: человек его не видит и не заполняет. */
+  honeypotField: "website",
+  /** Время заполнения формы в миллисекундах, как его присылает клиент. */
+  elapsedField: "elapsedMs",
+} as const;
+
 /** Ограничения ввода из спецификации 0004. */
 export const SITE_LIMITS = {
   name: 120,
@@ -90,6 +109,7 @@ export const proposalFieldReasonSchema = z.enum([
   "too_long",
   "unknown_value",
   "invalid_value",
+  "outside_city",
   "photo_too_large",
   "photo_type",
   "photo_broken",

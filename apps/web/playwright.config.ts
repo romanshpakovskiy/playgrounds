@@ -1,6 +1,7 @@
 import { defineConfig } from "@playwright/test";
 
 import { ADMIN_EMAIL, ADMIN_PASSWORD_HASH } from "./e2e/support/admin";
+import { PROPOSAL_RATE_LIMIT_SECRET } from "./e2e/support/proposals";
 
 /** Порт сервера приложения: локально так запускают второй экземпляр, например на 3100. */
 const port = process.env.PORT ?? "3000";
@@ -20,6 +21,8 @@ serverEnv.ADMIN_EMAIL = ADMIN_EMAIL;
 serverEnv.ADMIN_PASSWORD_HASH = ADMIN_PASSWORD_HASH;
 // В CI сервер production, но e2e ходит по HTTP на loopback: Secure-cookie не нужна.
 serverEnv.ADMIN_COOKIE_SECURE = "0";
+// Тестовый секрет лимита заявок: тот же принцип, что и у тестовых ADMIN_*.
+serverEnv.PROPOSAL_RATE_LIMIT_SECRET = PROPOSAL_RATE_LIMIT_SECRET;
 
 export default defineConfig({
   testDir: "./e2e",

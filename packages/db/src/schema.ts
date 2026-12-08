@@ -84,6 +84,21 @@ export const sites = pgTable(
   ],
 );
 
+/**
+ * Счётчик заявок с одного адреса за часовое окно (ADR 0008). `key` — HMAC от IP с
+ * отдельным секретом: сам адрес посетителя в базе не хранится и не логируется.
+ * In-memory лимитер не годится: на serverless у инстансов нет общей памяти.
+ */
+export const proposalRateLimits = pgTable(
+  "proposal_rate_limits",
+  {
+    key: text("key").primaryKey(),
+    windowStartedAt: timestamp("window_started_at", { withTimezone: true }).notNull(),
+    count: integer("count").notNull(),
+  },
+  (table) => [index("proposal_rate_limits_window_idx").on(table.windowStartedAt)],
+);
+
 /** Заявка посетителя на новую площадку. Публично не отдаётся (спецификация 0004). */
 export const siteProposals = pgTable(
   "site_proposals",

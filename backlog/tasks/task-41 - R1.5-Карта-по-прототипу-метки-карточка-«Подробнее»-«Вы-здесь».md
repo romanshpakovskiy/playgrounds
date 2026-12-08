@@ -1,10 +1,10 @@
 ---
 id: TASK-41
 title: 'R1.5 Карта по прототипу: метки, карточка, «Подробнее», «Вы здесь»'
-status: In Review
+status: Done
 assignee: []
 created_date: '2026-12-06T13:04:00Z'
-updated_date: '2026-12-07T20:18:00Z'
+updated_date: '2026-12-08T23:09:00Z'
 labels:
   - web
 milestone: m-1

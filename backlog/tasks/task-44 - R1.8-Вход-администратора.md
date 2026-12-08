@@ -1,10 +1,10 @@
 ---
 id: TASK-44
 title: R1.8 Вход администратора
-status: In Review
+status: Done
 assignee: []
 created_date: '2026-12-06T13:04:00Z'
-updated_date: '2026-12-08T22:30:00Z'
+updated_date: '2026-12-08T23:09:00Z'
 labels:
   - web
   - api
