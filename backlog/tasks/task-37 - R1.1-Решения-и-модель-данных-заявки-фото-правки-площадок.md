@@ -1,10 +1,10 @@
 ---
 id: TASK-37
 title: 'R1.1 Решения и модель данных: заявки, фото, правки площадок'
-status: In Review
+status: Done
 assignee: []
 created_date: '2026-12-06T13:04:00Z'
-updated_date: '2026-12-07T18:18:00Z'
+updated_date: '2026-12-08T23:09:00Z'
 labels:
   - db
   - docs

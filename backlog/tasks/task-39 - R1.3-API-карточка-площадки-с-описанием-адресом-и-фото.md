@@ -1,10 +1,10 @@
 ---
 id: TASK-39
 title: 'R1.3 API: карточка площадки с описанием, адресом и фото'
-status: In Review
+status: Done
 assignee: []
 created_date: '2026-12-06T13:04:00Z'
-updated_date: '2026-12-07T18:56:00Z'
+updated_date: '2026-12-08T23:09:00Z'
 labels:
   - api
 milestone: m-1

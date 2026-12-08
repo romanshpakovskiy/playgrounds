@@ -1,10 +1,10 @@
 ---
 id: TASK-38
 title: R1.2 Импорт OSM не затирает правки и не возвращает удалённые
-status: In Review
+status: Done
 assignee: []
 created_date: '2026-12-06T13:04:00Z'
-updated_date: '2026-12-07T18:40:00Z'
+updated_date: '2026-12-08T23:09:00Z'
 labels:
   - etl
   - db
