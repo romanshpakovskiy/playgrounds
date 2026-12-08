@@ -81,6 +81,7 @@ pnpm build && pnpm test:e2e    # Playwright сам соберёт и запус�
 - `apps/web/` — Next.js приложение (UI + API)
 - `packages/db/` — Drizzle ORM, схема и запросы к PostGIS
 - `packages/etl/` — импорт данных из Overpass API (OSM)
+- `packages/images/` — приём присланных фото: проверка по содержимому, WebP до 1280 px без метаданных (`sharp`)
 - `packages/shared/` — общие типы, Zod-схемы и i18n
 - `docs/` — роадмап, регламент обновления данных, ADR и спецификации фаз
 - `backlog/` — управление задачами

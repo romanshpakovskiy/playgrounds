@@ -1,4 +1,4 @@
-import type { OsmSiteInput, SiteInput } from "@playgrounds/shared";
+import { SITE_LIMITS, type OsmSiteInput, type SiteInput } from "@playgrounds/shared";
 import { sql } from "drizzle-orm";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 
@@ -104,6 +104,17 @@ describePostgis("Proposals", () => {
     ).rejects.toThrow();
     await expect(createProposal(database, { ...input, location: { lon: 999, lat: 0 } }, null))
       .rejects.toThrow();
+  });
+
+  it("stores no photo when the proposal itself cannot be saved", async () => {
+    const database = testDatabase.getDatabase();
+
+    await expect(
+      createProposal(database, { ...input, name: "x".repeat(SITE_LIMITS.name + 1) }, photo),
+    ).rejects.toThrow();
+
+    expect(await rawRows(database, sql`SELECT id FROM photos`)).toEqual([]);
+    expect(await listProposals(database, "pending")).toEqual([]);
   });
 
   it("approves: creates a site of the user source with the proposal's fields and photo", async () => {
@@ -231,6 +242,23 @@ describePostgis("Site edits", () => {
     expect((await findSitesInBoundingBox(database, bbox)).map((item) => item.id)).toEqual([
       site.id,
     ]);
+  });
+
+  it("leaves no photo behind when the site cannot be saved", async () => {
+    const database = testDatabase.getDatabase();
+
+    // Фото вставляется первым, а затем запись площадки не проходит проверку —
+    // транзакция откатывает и то и другое.
+    await expect(
+      createOwnSite(
+        database,
+        { ...input, name: "x".repeat(SITE_LIMITS.name + 1) },
+        { city: "minsk", photo },
+      ),
+    ).rejects.toThrow();
+
+    expect(await rawRows(database, sql`SELECT id FROM photos`)).toEqual([]);
+    expect(await findSitesInBoundingBox(database, bbox)).toEqual([]);
   });
 
   it("changes only the given fields", async () => {
