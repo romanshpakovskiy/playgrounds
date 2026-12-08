@@ -1,3 +1,4 @@
+export * from "./admin";
 export * from "./cities";
 export * from "./equipment";
 export * from "./geo";
