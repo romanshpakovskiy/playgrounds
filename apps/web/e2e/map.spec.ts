@@ -30,6 +30,60 @@ test.beforeEach(async ({ page }, testInfo) => {
   await stubMapStyle(page);
 });
 
+/** Положение устройства для теста: заданное, отказ браузера или отсутствие геолокации. */
+type GeolocationStub = "unsupported" | "denied" | { lon: number; lat: number };
+
+/** Подменяет геолокацию браузера до загрузки страницы. */
+async function stubGeolocation(page: Page, stub: GeolocationStub): Promise<void> {
+  await page.addInitScript((value) => {
+    if (value === "unsupported") {
+      Object.defineProperty(navigator, "geolocation", {
+        value: undefined,
+        configurable: true,
+      });
+      return;
+    }
+    Object.defineProperty(navigator, "geolocation", {
+      value: {
+        getCurrentPosition: (
+          success: PositionCallback,
+          error: PositionErrorCallback,
+        ) => {
+          if (value === "denied") {
+            error({ code: 1, message: "denied" } as GeolocationPositionError);
+            return;
+          }
+          success({
+            coords: {
+              latitude: value.lat,
+              longitude: value.lon,
+              accuracy: 5,
+              altitude: null,
+              altitudeAccuracy: null,
+              heading: null,
+              speed: null,
+            },
+            timestamp: Date.now(),
+          } as GeolocationPosition);
+        },
+        watchPosition: () => 0,
+        clearWatch: () => {},
+      },
+      configurable: true,
+    });
+  }, stub);
+}
+
+/** Следит за системными диалогами: карта объясняется на странице, а не через alert. */
+async function trackSystemDialogs(page: Page): Promise<() => boolean> {
+  let fired = false;
+  page.on("dialog", (dialog) => {
+    fired = true;
+    void dialog.dismiss();
+  });
+  return () => fired;
+}
+
 test("map page renders canvas and OSM attribution", async ({ page }) => {
   await page.goto("/");
 
@@ -113,111 +167,100 @@ test("equipment filter sends an equipment query param", async ({ page }) => {
   await filterResponse;
 });
 
-test("my location button is visible and has accessible name", async ({ page }) => {
+test("brand plaque and map controls sit along the top edge", async ({ page }) => {
   await page.goto("/");
-  const btn = page.getByTestId("my-location");
-  await expect(btn).toBeVisible();
-  await expect(btn).toHaveAttribute("aria-label", "Моё местоположение");
+
+  // Слева сверху — плашка «Playgrounds» со значком турника, рядом ссылка на игру.
+  const brand = page.getByTestId("map-brand");
+  await expect(brand).toContainText("Playgrounds");
+  await expect(brand.locator("svg")).toBeVisible();
+  const brandRect = await rectOf(brand);
+  expect(brandRect[0]).toBeLessThan(40);
+  expect(brandRect[1]).toBeLessThan(40);
+  const gameRect = await rectOf(page.getByTestId("game-link"));
+  expect(gameRect[0]).toBeGreaterThanOrEqual(brandRect[2]);
+
+  // Справа сверху — друг под другом кнопки местоположения (48×48) и фильтров.
+  const myLocation = page.getByTestId("my-location");
+  await expect(myLocation).toHaveAttribute("aria-label", "Показать моё местоположение");
+  await expect(myLocation).toHaveAttribute("aria-pressed", "false");
+  const filters = page.getByTestId("toggle-filters");
+  await expect(filters).toHaveAttribute("aria-label", "Фильтры");
+
+  const viewportWidth = page.viewportSize()?.width ?? 1280;
+  const locationRect = await rectOf(myLocation);
+  const filterRect = await rectOf(filters);
+  for (const [left, top, right, bottom] of [locationRect, filterRect]) {
+    expect(Math.round(right - left)).toBe(48);
+    expect(Math.round(bottom - top)).toBe(48);
+    expect(top).toBeLessThan(80);
+    expect(viewportWidth - right).toBeLessThanOrEqual(20);
+  }
+  expect(overlaps(locationRect, filterRect)).toBe(false);
+  // Левая часть ряда — плашка и ссылка на игру — не заезжает на кнопки.
+  expect(overlaps(brandRect, locationRect)).toBe(false);
+  expect(overlaps(gameRect, filterRect)).toBe(false);
 });
 
-test("filters button has accessible name", async ({ page }) => {
-  await page.goto("/");
-  const btn = page.getByTestId("toggle-filters");
-  await expect(btn).toBeVisible();
-  await expect(btn).toHaveAttribute("aria-label", "Фильтры");
-});
-
-/**
- * Нажимает кнопку и возвращает текст системного диалога, который она открыла.
- * Обработчик регистрируется до нажатия: пока диалог не закрыт, клик не завершается.
- */
-async function clickAndReadDialog(page: Page, testId: string): Promise<string> {
-  const message = new Promise<string>((resolve) => {
-    page.once("dialog", (dialog) => {
-      resolve(dialog.message());
-      void dialog.dismiss();
-    });
-  });
-  await page.getByTestId(testId).click();
-  return message;
-}
-
-test("geolocation unsupported shows alert", async ({ page }) => {
-  await page.addInitScript(() => {
-    Object.defineProperty(navigator, "geolocation", {
-      value: undefined,
-      configurable: true,
-    });
-  });
+test("geolocation unsupported explains itself on the page instead of a system dialog", async ({
+  page,
+}) => {
+  await stubGeolocation(page, "unsupported");
+  const dialogFired = await trackSystemDialogs(page);
 
   await page.goto("/");
-  const message = await clickAndReadDialog(page, "my-location");
-  expect(message).toContain("не поддерживается");
+  await page.getByTestId("my-location").click();
+
+  const notice = page.getByTestId("map-geolocation-error");
+  await expect(notice).toBeVisible();
+  await expect(notice).toContainText("не поддерживается");
+  expect(await isCovered(notice)).toBe(false);
+  expect(dialogFired()).toBe(false);
+  await expect(page.getByTestId("my-location")).toHaveAttribute("aria-pressed", "false");
 });
 
-test("geolocation denied shows alert without logging coordinates", async ({ page }) => {
+test("geolocation denied explains itself on the page without logging coordinates", async ({
+  page,
+}) => {
   const logs: string[] = [];
   page.on("console", (msg) => logs.push(`${msg.type()}: ${msg.text()}`));
-
-  await page.addInitScript(() => {
-    Object.defineProperty(navigator, "geolocation", {
-      value: {
-        getCurrentPosition: (
-          _success: PositionCallback,
-          error: PositionErrorCallback,
-        ) => error({ code: 1, message: "denied" } as GeolocationPositionError),
-        watchPosition: () => 0,
-        clearWatch: () => {},
-      },
-      configurable: true,
-    });
-  });
+  await stubGeolocation(page, "denied");
+  const dialogFired = await trackSystemDialogs(page);
 
   await page.goto("/");
-  const message = await clickAndReadDialog(page, "my-location");
-  expect(message).toContain("Не удалось получить");
+  await page.getByTestId("my-location").click();
+
+  const notice = page.getByTestId("map-geolocation-error");
+  await expect(notice).toBeVisible();
+  await expect(notice).toContainText("Не удалось получить");
+  expect(dialogFired()).toBe(false);
 
   // Координаты устройства не должны попадать в логи (приватность).
   expect(logs.some((l) => l.includes("latitude") || l.includes("longitude"))).toBe(false);
 });
 
-test("geolocation success flies to device location", async ({ page }) => {
-  await page.addInitScript(() => {
-    Object.defineProperty(navigator, "geolocation", {
-      value: {
-        getCurrentPosition: (success: PositionCallback) =>
-          success({
-            coords: {
-              latitude: 53.9,
-              longitude: 27.56,
-              accuracy: 10,
-              altitude: null,
-              altitudeAccuracy: null,
-              heading: null,
-              speed: null,
-            },
-            timestamp: Date.now(),
-          } as GeolocationPosition),
-        watchPosition: () => 0,
-        clearWatch: () => {},
-      },
-      configurable: true,
-    });
-  });
+test("my location shows the You are here marker and a second tap removes it", async ({
+  page,
+}) => {
+  await stubGeolocation(page, { lon: 27.56, lat: 53.9 });
+  const dialogFired = await trackSystemDialogs(page);
 
   await page.goto("/");
   await page.waitForResponse((response) =>
     response.url().includes("/api/sites/within"),
   );
-
-  // Клик не должен вызывать alert — геолокация успешна.
-  let dialogFired = false;
-  page.on("dialog", () => {
-    dialogFired = true;
-  });
   await page.getByTestId("my-location").click();
-  await page.waitForTimeout(500);
-  expect(dialogFired).toBe(false);
+
+  const marker = page.getByTestId("you-are-here");
+  await expect(marker).toBeVisible();
+  await expect(marker).toHaveText("Вы здесь");
+  await expect(page.getByTestId("my-location")).toHaveAttribute("aria-pressed", "true");
+
+  await page.getByTestId("my-location").click();
+
+  await expect(marker).toHaveCount(0);
+  await expect(page.getByTestId("my-location")).toHaveAttribute("aria-pressed", "false");
+  expect(dialogFired()).toBe(false);
 });
 
 test("map shows loading state on initial fetch", async ({ page }) => {
@@ -278,12 +321,15 @@ test("map explains itself when its style cannot load", async ({ page }) => {
   );
 });
 
+const VIEWPORTS = [
+  ["mobile-360x800", { width: 360, height: 800 }],
+  ["tablet-768x1024", { width: 768, height: 1024 }],
+  ["desktop-1280x820", { width: 1280, height: 820 }],
+  ["desktop-1440x900", { width: 1440, height: 900 }],
+] as const;
+
 test.describe("responsive viewports", () => {
-  for (const [name, viewport] of [
-    ["mobile-360x800", { width: 360, height: 800 }],
-    ["tablet-768x1024", { width: 768, height: 1024 }],
-    ["desktop-1440x900", { width: 1440, height: 900 }],
-  ] as const) {
+  for (const [name, viewport] of VIEWPORTS) {
     test(`map fills screen without horizontal overflow at ${name}`, async ({ page }) => {
       await page.setViewportSize(viewport);
       await page.goto("/");
@@ -305,11 +351,64 @@ test.describe("responsive viewports", () => {
       await page.getByTestId("toggle-filters").click();
       await expect(page.getByTestId("equipment-filter")).toBeInViewport();
 
-      // Рядом с боковой панелью подпись атрибуции помещается в оставшуюся ширину.
-      // (На телефоне её закрывает нижняя шторка фильтров.)
       if (viewport.width >= 768) {
+        // Боковая панель не накрывает плашку и ссылку на игру: верхний ряд отступает вправо.
+        const edges = await page.evaluate(() => {
+          const rect = (selector: string) =>
+            document.querySelector(selector)?.getBoundingClientRect();
+          return {
+            panelRight: rect("aside")?.right ?? 0,
+            headerLeft: Math.min(
+              rect('[data-testid="map-brand"]')?.left ?? Infinity,
+              rect('[data-testid="game-link"]')?.left ?? Infinity,
+            ),
+          };
+        });
+        expect(edges.headerLeft).toBeGreaterThanOrEqual(edges.panelRight);
+
+        // Рядом с боковой панелью подпись атрибуции помещается в оставшуюся ширину.
         await expectAttributionReadable(page);
       }
+    });
+  }
+
+  // Размеры из критерия задачи: телефон и экран прототипа.
+  for (const [name, viewport] of [
+    VIEWPORTS[0],
+    VIEWPORTS[2],
+  ] as const) {
+    test(`filters, location button and attribution stay clear of the site card at ${name}`, async ({
+      page,
+    }) => {
+      await page.setViewportSize(viewport);
+      const site = await findIsolatedSite(page);
+      await openSiteCard(page, site);
+
+      const card = page.getByTestId("site-card");
+      await expect(card).toBeVisible();
+      await expect(card).toBeInViewport();
+
+      await expectAttributionReadable(page);
+      for (const control of [
+        page.getByTestId("my-location"),
+        page.getByTestId("toggle-filters"),
+      ]) {
+        await expect(control).toBeVisible();
+        expect(await isCovered(control)).toBe(false);
+        expect(overlaps(await rectOf(control), await rectOf(card))).toBe(false);
+      }
+
+      // Карточка справа внизу: прижата к правому краю и не касается верхнего ряда.
+      const cardRect = await rectOf(card);
+      expect(viewport.width - cardRect[2]).toBeLessThanOrEqual(20);
+      expect(cardRect[0]).toBeGreaterThan(0);
+      expect(cardRect[1]).toBeGreaterThan(100);
+      expect(cardRect[3]).toBeLessThanOrEqual(viewport.height - 12);
+
+      // Подпись атрибуции не заезжает под карточку.
+      expect(
+        overlaps(await rectOf(page.locator(".map-footer")), cardRect),
+      ).toBe(false);
     });
   }
 });
@@ -337,7 +436,10 @@ type NearbySite = {
   location: { lon: number; lat: number };
 };
 
-/** Площадка без близких соседей: после «Моё местоположение» она окажется ровно в центре карты. */
+/**
+ * Площадка без близких соседей: после «Вы здесь» она окажется ровно в центре карты,
+ * и клик по её метке не заденет соседние.
+ */
 async function findIsolatedSite(page: Page): Promise<NearbySite> {
   const response = await page.request.get(
     "/api/sites?lon=27.5615&lat=53.9045&radius=10000&limit=100",
@@ -350,7 +452,8 @@ async function findIsolatedSite(page: Page): Promise<NearbySite> {
       }
       const dy = (other.location.lat - candidate.location.lat) * 111_000;
       const dx = (other.location.lon - candidate.location.lon) * 64_000;
-      return Math.hypot(dx, dy) > 40;
+      // 60 метров — около 21 px на масштабе 15: головки соседних меток не соприкасаются.
+      return Math.hypot(dx, dy) > 60;
     }),
   );
   if (!site) {
@@ -359,25 +462,9 @@ async function findIsolatedSite(page: Page): Promise<NearbySite> {
   return site;
 }
 
-/** Кликает площадку в центре карты — открываются попап и панель «Детали площадки». */
-async function openSiteDetails(page: Page, site: NearbySite): Promise<void> {
-  await page.addInitScript(
-    ([lon, lat]) => {
-      Object.defineProperty(navigator, "geolocation", {
-        value: {
-          getCurrentPosition: (success: PositionCallback) =>
-            success({
-              coords: { latitude: lat, longitude: lon, accuracy: 5 },
-              timestamp: Date.now(),
-            } as GeolocationPosition),
-          watchPosition: () => 0,
-          clearWatch: () => {},
-        },
-        configurable: true,
-      });
-    },
-    [site.location.lon, site.location.lat] as const,
-  );
+/** Открывает карточку площадки кликом по её метке в центре карты. */
+async function openSiteCard(page: Page, site: NearbySite): Promise<void> {
+  await stubGeolocation(page, site.location);
 
   await page.goto("/");
   await page.waitForResponse((url) => url.url().includes("/api/sites/within"));
@@ -388,19 +475,135 @@ async function openSiteDetails(page: Page, site: NearbySite): Promise<void> {
   );
   await page.getByTestId("my-location").click();
   await moved;
-  await page.waitForTimeout(400);
+  // «Вы здесь» стоит в той же точке, что и метка площадки: убираем его, чтобы клик дошёл до метки.
+  await page.getByTestId("my-location").click();
+  await expect(page.getByTestId("you-are-here")).toHaveCount(0);
+  await page.waitForTimeout(300);
 
   const canvas = page.locator("canvas.maplibregl-canvas").first();
   const box = await canvas.boundingBox();
   if (!box) {
     throw new Error("Канвас карты не найден");
   }
-  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+  // Метка-капля остриём стоит в точке площадки: кликаем в головку, на 27 px выше острия.
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2 - 27);
 
-  await expect(
-    page.getByRole("heading", { name: site.name ?? "Без названия" }),
-  ).toBeVisible();
+  await expect(page.getByTestId("site-card")).toBeVisible();
 }
+
+test("a pin click opens the site card at the bottom right", async ({ page }) => {
+  const site = await findIsolatedSite(page);
+  await openSiteCard(page, site);
+
+  const card = page.getByTestId("site-card");
+  await expect(
+    card.getByRole("heading", { name: site.name ?? "Без названия" }),
+  ).toBeVisible();
+  // Карточка — именованный диалог: название площадки.
+  await expect(page.getByRole("dialog", { name: site.name ?? "Без названия" })).toBeVisible();
+  // Выбранная метка отмечена в состоянии карты: она зелёная и крупнее остальных.
+  await expect(page.getByTestId("map-root")).toHaveAttribute(
+    "data-selected-site",
+    /^[0-9a-f-]{36}$/,
+  );
+
+  // У площадки из OpenStreetMap нет описания и адреса — показывается заглушка описания.
+  await expect(card).toContainText("Описание не указано.");
+  await expect(card).not.toContainText("Маршрут");
+
+  const [left, , right, bottom] = await rectOf(card);
+  const viewport = page.viewportSize() ?? { width: 1280, height: 720 };
+  expect(viewport.width - right).toBeLessThanOrEqual(20);
+  expect(viewport.height - bottom).toBeLessThanOrEqual(20);
+  expect(Math.round(right - left)).toBeLessThanOrEqual(360);
+  expect(left).toBeGreaterThan(0);
+
+  // Крестик закрывает карточку и снимает выделение.
+  await card.getByRole("button", { name: "Закрыть" }).click();
+  await expect(card).toHaveCount(0);
+  await expect(page.getByTestId("map-root")).toHaveAttribute("data-selected-site", "");
+});
+
+test("the details window offers routes and the OSM object, without a report link by default", async ({
+  page,
+}) => {
+  const site = await findIsolatedSite(page);
+  await openSiteCard(page, site);
+  const name = site.name ?? "Без названия";
+
+  await page.getByTestId("site-card").getByRole("button", { name: "Подробнее" }).click();
+  const modal = page.getByTestId("site-modal");
+
+  // Окно «Подробнее» — именованный диалог поверх затемнения; карточка на это время скрыта,
+  // и диалог с именем площадки на странице один.
+  await expect(modal).toBeVisible();
+  await expect(page.getByRole("dialog", { name })).toHaveCount(1);
+  await expect(page.getByTestId("site-card")).toHaveCount(0);
+  await expect(modal).toContainText("Фото пока нет");
+
+  await expect(page.getByTestId("route-yandex")).toHaveAttribute(
+    "href",
+    `https://yandex.ru/maps/?rtext=~${site.location.lat}%2C${site.location.lon}&rtt=pd`,
+  );
+  await expect(page.getByTestId("route-twogis")).toHaveAttribute(
+    "href",
+    `https://2gis.by/minsk?m=${site.location.lon}%2C${site.location.lat}%2C17`,
+  );
+  await expect(page.getByTestId("route-google")).toHaveAttribute(
+    "href",
+    `https://www.google.com/maps/search/?api=1&query=${site.location.lat},${site.location.lon}`,
+  );
+  await expect(page.getByTestId("osm-link")).toHaveAttribute(
+    "href",
+    `https://www.openstreetmap.org/${site.externalId}`,
+  );
+  // Ссылки окна должны быть на экране, а не под ним.
+  await expect(page.getByTestId("route-yandex")).toBeInViewport();
+  await expect(page.getByTestId("osm-link")).toBeInViewport();
+  // Без адреса для обращений кнопки нет: сообщение должно уходить в настоящее место.
+  await expect(page.getByTestId("report-link")).toHaveCount(0);
+
+  // Esc закрывает окно; карточка возвращается, и фокус встаёт на её кнопку «Подробнее».
+  await page.keyboard.press("Escape");
+  await expect(modal).toHaveCount(0);
+  const detailsButton = page
+    .getByTestId("site-card")
+    .getByRole("button", { name: "Подробнее" });
+  await expect(detailsButton).toBeVisible();
+  await expect(detailsButton).toBeFocused();
+});
+
+test("sites are reachable from the keyboard: arrows move, Enter opens the card, Esc returns focus", async ({
+  page,
+}) => {
+  await page.goto("/");
+
+  // Метки рисуются на холсте; для клавиатуры и экранных дикторов есть список площадок:
+  // одна остановка Tab, стрелки листают площадки, Enter открывает карточку.
+  const list = page.getByRole("listbox", { name: "Площадки на карте" });
+  const options = list.getByRole("option");
+  await expect(options.first()).toBeAttached();
+  const root = page.getByTestId("map-root");
+
+  await list.focus();
+  await page.keyboard.press("ArrowDown");
+
+  // Активная площадка подсвечена на карте, карточка ещё не открыта.
+  const active = list.locator('[aria-selected="true"]');
+  const name = (await active.textContent()) ?? "Без названия";
+  await expect(root).toHaveAttribute("data-selected-site", /^[0-9a-f-]{36}$/);
+  await expect(page.getByTestId("site-card")).toHaveCount(0);
+
+  await page.keyboard.press("Enter");
+  const card = page.getByTestId("site-card");
+  await expect(card).toBeVisible();
+  await expect(card.getByRole("heading", { name })).toBeVisible();
+
+  await page.keyboard.press("Escape");
+  await expect(card).toHaveCount(0);
+  await expect(root).toHaveAttribute("data-selected-site", "");
+  await expect(list).toBeFocused();
+});
 
 /**
  * Контраст текста элемента к фону под ним (WCAG). Цвета приводит к RGBA холст: он понимает
@@ -458,68 +661,33 @@ async function contrastOf(locator: Locator): Promise<number> {
   });
 }
 
-test("site details offer routes and the OSM object, without a report link by default", async ({
-  page,
-}) => {
-  const site = await findIsolatedSite(page);
-  await openSiteDetails(page, site);
-
-  await expect(page.getByTestId("route-yandex")).toHaveAttribute(
-    "href",
-    `https://yandex.ru/maps/?rtext=~${site.location.lat}%2C${site.location.lon}&rtt=pd`,
-  );
-  await expect(page.getByTestId("route-twogis")).toHaveAttribute(
-    "href",
-    `https://2gis.by/minsk?m=${site.location.lon}%2C${site.location.lat}%2C17`,
-  );
-  await expect(page.getByTestId("route-google")).toHaveAttribute(
-    "href",
-    `https://www.google.com/maps/search/?api=1&query=${site.location.lat},${site.location.lon}`,
-  );
-  await expect(page.getByTestId("osm-link")).toHaveAttribute(
-    "href",
-    `https://www.openstreetmap.org/${site.externalId}`,
-  );
-  // Ссылки карточки должны быть на экране, а не под ним.
-  await expect(page.getByTestId("route-yandex")).toBeInViewport();
-  await expect(page.getByTestId("osm-link")).toBeInViewport();
-
-  // Боковая панель не накрывает заголовок карты и ссылку на игру: они отступают вправо.
-  const edges = await page.evaluate(() => {
-    const rect = (selector: string) =>
-      document.querySelector(selector)?.getBoundingClientRect();
-    return {
-      panelRight: rect("aside")?.right ?? 0,
-      headerLeft: Math.min(
-        rect(".page-title")?.left ?? Infinity,
-        rect('[data-testid="game-link"]')?.left ?? Infinity,
-      ),
-    };
-  });
-  expect(edges.headerLeft).toBeGreaterThanOrEqual(edges.panelRight);
-
-  // Подпись атрибуции тоже остаётся видимой рядом с панелью.
-  expect(
-    overlaps(await rectOf(page.locator(".map-footer")), await rectOf(page.locator("aside"))),
-  ).toBe(false);
-  await expectAttributionReadable(page);
-  // Без адреса для обращений кнопки нет: сообщение должно уходить в настоящее место.
-  await expect(page.getByTestId("report-link")).toHaveCount(0);
-});
-
 for (const colorScheme of ["light", "dark"] as const) {
-  test(`title, popup and site details stay readable in ${colorScheme} color scheme`, async ({
+  test(`brand, site card and details window stay readable in ${colorScheme} color scheme`, async ({
     page,
   }) => {
     await page.emulateMedia({ colorScheme });
     const site = await findIsolatedSite(page);
-    await openSiteDetails(page, site);
+    await openSiteCard(page, site);
 
     // Текст следует за темой устройства только вместе с фоном: белый на белом нечитаем.
+    const card = page.getByTestId("site-card");
     for (const target of [
-      page.locator(".page-title"),
-      page.locator(".maplibregl-popup-content strong"),
-      page.getByRole("heading", { name: site.name ?? "Без названия" }),
+      page.getByTestId("map-brand"),
+      card.getByRole("heading"),
+      card.getByText("Описание не указано."),
+      card.getByRole("button", { name: "Подробнее" }),
+    ]) {
+      expect(await contrastOf(target)).toBeGreaterThanOrEqual(4.5);
+    }
+
+    await card.getByRole("button", { name: "Подробнее" }).click();
+    const modal = page.getByRole("dialog");
+    for (const target of [
+      modal.getByRole("heading"),
+      modal.getByText("Фото пока нет"),
+      modal.getByText("Описание не указано."),
+      modal.getByText("Адрес не указан"),
+      modal.getByTestId("route-yandex"),
     ]) {
       expect(await contrastOf(target)).toBeGreaterThanOrEqual(4.5);
     }

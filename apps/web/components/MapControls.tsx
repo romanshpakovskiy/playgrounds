@@ -2,63 +2,44 @@
 
 import { messages } from "@playgrounds/shared";
 
+import { LocateIcon, SlidersIcon } from "./icons";
+import styles from "./MapView.module.css";
+
 type MapControlsProps = {
+  /** Местоположение показано на карте: кнопка в нажатом состоянии. */
+  isMyLocationOn: boolean;
   onMyLocation: () => void;
   onToggleFilters: () => void;
 };
 
-export function MapControls({ onMyLocation, onToggleFilters }: MapControlsProps) {
+/** Кнопки справа сверху: местоположение и фильтры по снарядам, 48×48. */
+export function MapControls({
+  isMyLocationOn,
+  onMyLocation,
+  onToggleFilters,
+}: MapControlsProps) {
   return (
-    <div style={{
-      position: "absolute",
-      bottom: "2rem",
-      right: "1rem",
-      display: "flex",
-      flexDirection: "column",
-      gap: "0.75rem",
-      zIndex: 20
-    }}>
+    <div className={styles.controls}>
       <button
+        type="button"
+        className={styles.controlButton}
+        onClick={onMyLocation}
+        title={messages["map.controls.myLocation"]}
+        aria-label={messages["map.controls.myLocation"]}
+        aria-pressed={isMyLocationOn}
+        data-testid="my-location"
+      >
+        <LocateIcon />
+      </button>
+      <button
+        type="button"
+        className={styles.controlButton}
         onClick={onToggleFilters}
         title={messages["map.controls.filters"]}
         aria-label={messages["map.controls.filters"]}
         data-testid="toggle-filters"
-        style={{
-          width: "44px",
-          height: "44px",
-          borderRadius: "50%",
-          backgroundColor: "white",
-          border: "1px solid #ddd",
-          boxShadow: "0 2px 8px rgba(0,0,0,0.1)",
-          cursor: "pointer",
-          fontSize: "1.2rem",
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "center"
-        }}
       >
-        ⚙️
-      </button>
-      <button
-        onClick={onMyLocation}
-        title={messages["map.controls.myLocation"]}
-        aria-label={messages["map.controls.myLocation"]}
-        data-testid="my-location"
-        style={{
-          width: "44px",
-          height: "44px",
-          borderRadius: "50%",
-          backgroundColor: "white",
-          border: "1px solid #ddd",
-          boxShadow: "0 2px 8px rgba(0,0,0,0.1)",
-          cursor: "pointer",
-          fontSize: "1.2rem",
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "center"
-        }}
-      >
-        📍
+        <SlidersIcon />
       </button>
     </div>
   );

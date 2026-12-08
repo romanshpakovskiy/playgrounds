@@ -58,8 +58,8 @@ export function EquipmentFilter({ selected, onChange }: EquipmentFilterProps) {
               style={{
                 padding: "0.4rem 0.8rem",
                 borderRadius: "20px",
-                border: `1px solid ${isActive ? "var(--accent-color, #ff6b35)" : "#ccc"}`,
-                backgroundColor: isActive ? "var(--accent-color, #ff6b35)" : "transparent",
+                border: `1px solid ${isActive ? "var(--accent-strong-color, #b84d26)" : "#ccc"}`,
+                backgroundColor: isActive ? "var(--accent-strong-color, #b84d26)" : "transparent",
                 color: isActive ? "white" : "inherit",
                 cursor: "pointer",
                 fontSize: "0.85rem",

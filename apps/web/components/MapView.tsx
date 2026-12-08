@@ -3,37 +3,82 @@
 import { CITIES, type Equipment, type SiteSummary, messages } from "@playgrounds/shared";
 import * as maplibregl from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from "react";
+
+import { GameLink } from "@/app/game/GameLink";
+import {
+  PIN_COLORS,
+  PIN_IMAGE_IDS,
+  PIN_PIXEL_RATIO,
+  PIN_SIZE,
+  pinDataUrl,
+  pinSvg,
+} from "@/app/lib/mapPins";
+import { MAP_FETCH_LIMIT } from "@/app/lib/siteLinks";
 
 import { EquipmentFilter } from "./EquipmentFilter";
-import { ResponsivePanel, SIDE_PANEL_WIDTH } from "./ResponsivePanel";
-import { SiteDetails } from "./SiteDetails";
 import { MapControls } from "./MapControls";
-import { GameLink } from "@/app/game/GameLink";
-import { MAP_FETCH_LIMIT, equipmentLabels } from "@/app/lib/siteLinks";
+import { PullUpBarIcon } from "./icons";
+import { ResponsivePanel, SIDE_PANEL_WIDTH } from "./ResponsivePanel";
+import { SiteCard } from "./SiteCard";
+import { SiteModal } from "./SiteModal";
+import styles from "./MapView.module.css";
 
 const vectorStyleUrl = "https://tiles.openfreemap.org/styles/liberty";
 
 type FetchState = "idle" | "loading" | "error" | "empty";
 
-const escapeHtml = (value: string): string =>
-  value.replace(
-    /[&<>"']/g,
-    (char) =>
-      ({
-        "&": "&amp;",
-        "<": "&lt;",
-        ">": "&gt;",
-        '"': "&quot;",
-        "'": "&#39;",
-        })[char] ?? char,
-  );
+type Coordinates = { lon: number; lat: number };
+
+/** Сколько секунд показывается сообщение о сбое геолокации. */
+const GEOLOCATION_ERROR_SECONDS = 6;
+
+/** Отступ от открытой боковой панели: верхний и нижний ряд карты обходят её стороной. */
+const CARD_GAP = 16;
+
+/**
+ * Элемент площадки в источнике GeoJSON. Выбранная площадка отмечена в свойствах элемента:
+ * состояние элемента (feature-state) нельзя читать в layout-свойствах — таких, как icon-image.
+ */
+const toFeatures = (sites: readonly SiteSummary[], selectedSiteId: string | null) =>
+  sites.map((site) => ({
+    type: "Feature" as const,
+    geometry: {
+      type: "Point" as const,
+      coordinates: [site.location.lon, site.location.lat] as [number, number],
+    },
+    properties: { siteId: site.id, selected: site.id === selectedSiteId },
+  }));
+
+/** Класс CSS-модуля для элементов, которые создаются вне JSX (метка «Вы здесь»). */
+const classOf = (name: string | undefined): string => name ?? "";
+
+/** Загружает картинку метки из SVG-строки — без сети и без файла в `public/`. */
+const loadPinImage = (svg: string): Promise<HTMLImageElement> =>
+  new Promise((resolve, reject) => {
+    const image = new Image();
+    image.onload = () => resolve(image);
+    image.onerror = () => reject(new Error("The pin image did not load"));
+    image.src = pinDataUrl(svg);
+  });
+
+/** Плашки состояний загрузки — по центру под верхним рядом. */
+const statusStyle = {
+  position: "absolute" as const,
+  top: "4.5rem",
+  left: "50%",
+  transform: "translateX(-50%)",
+  padding: "0.5rem 1rem",
+  borderRadius: "20px",
+  fontSize: "0.85rem",
+  boxShadow: "0 2px 8px rgba(0,0,0,0.1)",
+  zIndex: 15,
+};
 
 /** Пояснение в центре пустой карты: подложка не загрузилась, карта бесполезна. */
 const styleErrorStyle = {
-  position: "absolute" as const,
+  ...statusStyle,
   top: "50%",
-  left: "50%",
   transform: "translate(-50%, -50%)",
   zIndex: 15,
   boxSizing: "border-box" as const,
@@ -53,13 +98,24 @@ const styleErrorStyle = {
 export default function MapView() {
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
+  const markerRef = useRef<maplibregl.Marker | null>(null);
   const equipmentRef = useRef<Equipment[]>([]);
   const sitesRef = useRef<SiteSummary[]>([]);
+  const selectedSiteIdRef = useRef<string | null>(null);
   const fetchTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const errorTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  /** Элемент, с которого фокус перешёл в карточку: туда он вернётся при закрытии. */
+  const cardTriggerRef = useRef<HTMLElement | null>(null);
+
   const [sites, setSites] = useState<SiteSummary[]>([]);
   const [equipment, setEquipment] = useState<Equipment[]>([]);
-  const [activePanel, setActivePanel] = useState<"filters" | "details" | null>(null);
-  const [selectedSite, setSelectedSite] = useState<SiteSummary | null>(null);
+  const [isFiltersOpen, setIsFiltersOpen] = useState(false);
+  const [selectedSiteId, setSelectedSiteId] = useState<string | null>(null);
+  const [isCardOpen, setIsCardOpen] = useState(false);
+  const [isDetailsOpen, setIsDetailsOpen] = useState(false);
+  const [activeSiteIndex, setActiveSiteIndex] = useState(0);
+  const [myLocation, setMyLocation] = useState<Coordinates | null>(null);
+  const [geolocationError, setGeolocationError] = useState<string | null>(null);
   const [isMobile, setIsMobile] = useState(false);
   const [fetchState, setFetchState] = useState<FetchState>("idle");
   const [isStyleFailed, setIsStyleFailed] = useState(false);
@@ -69,10 +125,48 @@ export default function MapView() {
   }, [sites]);
 
   useEffect(() => {
+    selectedSiteIdRef.current = selectedSiteId;
+  }, [selectedSiteId]);
+
+  useEffect(() => {
     const handleResize = () => setIsMobile(window.innerWidth < 768);
     handleResize();
     window.addEventListener("resize", handleResize);
     return () => window.removeEventListener("resize", handleResize);
+  }, []);
+
+  /** Передаёт карте список площадок и то, какая из них выбрана: метки рисуются из этих данных. */
+  const syncPins = useCallback(() => {
+    const source = mapRef.current?.getSource("sites") as
+      | maplibregl.GeoJSONSource
+      | undefined;
+    if (!source) {
+      return;
+    }
+    source.setData({
+      type: "FeatureCollection",
+      features: toFeatures(sitesRef.current, selectedSiteIdRef.current),
+    });
+  }, []);
+
+  /** Открывает карточку площадки; фокус вернётся к `trigger`, когда её закроют. */
+  const openCard = useCallback((site: SiteSummary, trigger?: HTMLElement | null) => {
+    cardTriggerRef.current = trigger ?? null;
+    setIsDetailsOpen(false);
+    setSelectedSiteId(site.id);
+    setIsCardOpen(true);
+  }, []);
+
+  const closeCard = useCallback(() => {
+    setSelectedSiteId(null);
+    setIsCardOpen(false);
+    setIsDetailsOpen(false);
+    const trigger = cardTriggerRef.current;
+    cardTriggerRef.current = null;
+    // Фокус возвращается туда, откуда пришёл, — если элемент ещё на странице.
+    if (trigger?.isConnected) {
+      trigger.focus();
+    }
   }, []);
 
   const fetchSites = useCallback(async () => {
@@ -104,12 +198,18 @@ export default function MapView() {
       }
 
       const data = (await response.json()) as { sites: SiteSummary[] };
+      // Площадка, которой нет в новом списке (карта сдвинулась или сменился фильтр),
+      // теряет выделение и карточку: метки её уже нет.
+      const selectedId = selectedSiteIdRef.current;
+      if (selectedId && !data.sites.some((site) => site.id === selectedId)) {
+        closeCard();
+      }
       setSites(data.sites);
       setFetchState(data.sites.length === 0 ? "empty" : "idle");
     } catch {
       setFetchState("error");
     }
-  }, []);
+  }, [closeCard]);
 
   useEffect(() => {
     equipmentRef.current = equipment;
@@ -117,6 +217,136 @@ export default function MapView() {
       void fetchSites();
     }
   }, [equipment, fetchSites]);
+
+  // Данные меток обновляются вслед за списком площадок и за выбором.
+  useEffect(() => {
+    syncPins();
+  }, [sites, selectedSiteId, syncPins]);
+
+  const showGeolocationError = (text: string) => {
+    if (errorTimerRef.current) {
+      clearTimeout(errorTimerRef.current);
+    }
+    setGeolocationError(text);
+    errorTimerRef.current = setTimeout(
+      () => setGeolocationError(null),
+      GEOLOCATION_ERROR_SECONDS * 1000,
+    );
+  };
+
+  /** Элемент метки «Вы здесь»: точка с пульсом и подпись. */
+  const createYouAreHereElement = () => {
+    const element = document.createElement("div");
+    element.className = classOf(styles.youAreHere);
+    element.setAttribute("role", "img");
+    element.setAttribute("aria-label", messages["map.youAreHere"]);
+    element.dataset.testid = "you-are-here";
+
+    const dot = document.createElement("span");
+    dot.className = classOf(styles.youAreHereDot);
+    const pulse = document.createElement("span");
+    pulse.className = classOf(styles.youAreHerePulse);
+    dot.append(pulse);
+
+    const label = document.createElement("span");
+    label.className = classOf(styles.youAreHereLabel);
+    label.textContent = messages["map.youAreHere"];
+
+    element.append(dot, label);
+    return element;
+  };
+
+  const removeMyLocation = () => {
+    markerRef.current?.remove();
+    markerRef.current = null;
+    setMyLocation(null);
+  };
+
+  const handleMyLocation = () => {
+    // Повторное нажатие убирает метку — координаты больше не запрашиваются.
+    if (myLocation) {
+      removeMyLocation();
+      return;
+    }
+
+    const map = mapRef.current;
+    if (!map) {
+      return;
+    }
+    if (!navigator.geolocation) {
+      showGeolocationError(messages["map.geolocation.unsupported"]);
+      return;
+    }
+
+    navigator.geolocation.getCurrentPosition(
+      (position) => {
+        if (!mapRef.current) {
+          return;
+        }
+        // Координаты устройства остаются в браузере: в логи и на сервер они не уходят.
+        const location = {
+          lon: position.coords.longitude,
+          lat: position.coords.latitude,
+        };
+        markerRef.current?.remove();
+        markerRef.current = new maplibregl.Marker({ element: createYouAreHereElement() })
+          .setLngLat([location.lon, location.lat])
+          .addTo(map);
+        map.flyTo({ center: [location.lon, location.lat], zoom: Math.max(map.getZoom(), 15) });
+        setMyLocation(location);
+      },
+      // Сообщение единое для отказа и сбоя: браузер причину не сообщает.
+      () => showGeolocationError(messages["map.geolocation.denied"]),
+      { enableHighAccuracy: true, timeout: 10_000, maximumAge: 30_000 },
+    );
+  };
+
+  /** Список площадок для клавиатуры и экранных дикторов: одна остановка Tab, стрелки листают. */
+  const handleSitesKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    const count = sites.length;
+    if (count === 0) {
+      return;
+    }
+
+    let nextIndex: number | null = null;
+    switch (event.key) {
+      case "ArrowDown":
+        nextIndex = Math.min(activeSiteIndex + 1, count - 1);
+        break;
+      case "ArrowUp":
+        nextIndex = Math.max(activeSiteIndex - 1, 0);
+        break;
+      case "Home":
+        nextIndex = 0;
+        break;
+      case "End":
+        nextIndex = count - 1;
+        break;
+      case "Enter":
+      case " ": {
+        const site = sites[activeSiteIndex];
+        if (site) {
+          openCard(site, event.currentTarget);
+        }
+        event.preventDefault();
+        return;
+      }
+      case "Escape":
+        closeCard();
+        return;
+      default:
+        return;
+    }
+
+    event.preventDefault();
+    setActiveSiteIndex(nextIndex);
+    // Активная площадка подсвечивается на карте: метка зеленеет, карта переносится к ней.
+    const site = sites[nextIndex];
+    if (site) {
+      setSelectedSiteId(site.id);
+      mapRef.current?.easeTo({ center: [site.location.lon, site.location.lat], duration: 400 });
+    }
+  };
 
   useEffect(() => {
     if (!containerRef.current || mapRef.current) {
@@ -175,15 +405,16 @@ export default function MapView() {
         clusterRadius: 40,
       });
 
+      // Кластеры — того же цвета, что и метки: карта читается как одна система.
       map.addLayer({
         id: "sites-cluster",
         type: "circle",
         source: "sites",
         filter: ["has", "point_count"],
         paint: {
-          "circle-color": "#ff6b35",
+          "circle-color": PIN_COLORS.regular,
           "circle-radius": ["step", ["get", "point_count"], 18, 10, 24, 50, 32],
-          "circle-stroke-color": "#ffffff",
+          "circle-stroke-color": PIN_COLORS.outline,
           "circle-stroke-width": 2,
         },
       });
@@ -202,79 +433,92 @@ export default function MapView() {
         },
       });
 
-      map.addLayer({
-        id: "sites",
-        type: "circle",
-        source: "sites",
-        filter: ["!", ["has", "point_count"]],
-        paint: {
-          "circle-radius": 7,
-          "circle-color": "#ff6b35",
-          "circle-stroke-color": "#ffffff",
-          "circle-stroke-width": 2,
-        },
-      });
+      void Promise.all([
+        loadPinImage(pinSvg(PIN_COLORS.regular, PIN_SIZE.regular)),
+        loadPinImage(pinSvg(PIN_COLORS.selected, PIN_SIZE.selected)),
+      ])
+        .then(([regular, selected]) => {
+          map.addImage(PIN_IMAGE_IDS.regular, regular, { pixelRatio: PIN_PIXEL_RATIO });
+          map.addImage(PIN_IMAGE_IDS.selected, selected, { pixelRatio: PIN_PIXEL_RATIO });
 
-      map.on("click", "sites-cluster", (event: maplibregl.MapLayerMouseEvent) => {
-        const feature = event.features?.[0];
-        const source = map.getSource("sites") as maplibregl.GeoJSONSource | undefined;
-        if (!feature || !source) {
-          return;
-        }
+          // Два слоя меток: обычные и выбранная. Выбранная крупнее, зелёная и всегда видна —
+          // не прячется за соседями.
+          map.addLayer({
+            id: "sites",
+            type: "symbol",
+            source: "sites",
+            filter: ["all", ["!", ["has", "point_count"]], ["!=", ["get", "selected"], true]],
+            layout: {
+              "icon-image": PIN_IMAGE_IDS.regular,
+              // Остриё капли стоит в точке площадки.
+              "icon-anchor": "bottom",
+              "icon-allow-overlap": false,
+            },
+          });
+          map.addLayer({
+            id: "sites-selected",
+            type: "symbol",
+            source: "sites",
+            filter: ["all", ["!", ["has", "point_count"]], ["==", ["get", "selected"], true]],
+            layout: {
+              "icon-image": PIN_IMAGE_IDS.selected,
+              "icon-anchor": "bottom",
+              "icon-allow-overlap": true,
+            },
+          });
+          // MapLibre отбрасывает слой с недопустимым свойством молча — только событие error.
+          // Без меток карта бесполезна, как без стиля.
+          if (!map.getLayer("sites") || !map.getLayer("sites-selected")) {
+            setIsStyleFailed(true);
+            return;
+          }
+          syncPins();
 
-        const geometry = feature.geometry as
-          | { type: "Point"; coordinates: [number, number] }
-          | undefined;
-        if (!geometry || geometry.type !== "Point") {
-          return;
-        }
+          // Один обработчик клика по карте: метка, кластер или пустое место.
+          map.on("click", (event: maplibregl.MapMouseEvent) => {
+            const current = mapRef.current;
+            if (!current) {
+              return;
+            }
+            // Идентификатор ищем в свойствах: строковые id GeoJSON-элементов в векторном слое
+            // не сохраняются (у всех элементов feature.id равен 0).
+            const [pin] = current.queryRenderedFeatures(event.point, {
+              layers: ["sites", "sites-selected"],
+            });
+            const siteId = pin?.properties?.siteId;
+            const site =
+              typeof siteId === "string"
+                ? sitesRef.current.find((item) => item.id === siteId)
+                : undefined;
+            if (site) {
+              openCard(site);
+              return;
+            }
 
-        void source.getClusterExpansionZoom(feature.id as number).then((zoom) => {
-          map.easeTo({ center: geometry.coordinates, zoom });
+            const [cluster] = current.queryRenderedFeatures(event.point, {
+              layers: ["sites-cluster"],
+            });
+            const geometry = cluster?.geometry as
+              | { type: "Point"; coordinates: [number, number] }
+              | undefined;
+            if (cluster && geometry?.type === "Point") {
+              const source = current.getSource("sites") as maplibregl.GeoJSONSource;
+              void source
+                .getClusterExpansionZoom(cluster.id as number)
+                .then((zoom) => {
+                  map.easeTo({ center: geometry.coordinates, zoom });
+                });
+              return;
+            }
+
+            // Клик по пустому месту закрывает карточку.
+            closeCard();
+          });
+        })
+        .catch(() => {
+          // Без изображений меток площадки не видны — карта бесполезна, как без стиля.
+          setIsStyleFailed(true);
         });
-      });
-
-      map.on("click", "sites", (event: maplibregl.MapLayerMouseEvent) => {
-        const feature = event.features?.[0];
-        if (!feature) {
-          return;
-        }
-
-        const geometry = feature.geometry as
-          | { type: "Point"; coordinates: [number, number] }
-          | undefined;
-        if (!geometry || geometry.type !== "Point") {
-          return;
-        }
-
-        // Идентификатор ищем в свойствах: строковые id GeoJSON-элементов в векторном слое
-        // не сохраняются (у всех элементов feature.id равен 0).
-        const externalId = feature.properties?.externalId;
-        const site =
-          typeof externalId === "string"
-            ? sitesRef.current.find((s) => s.externalId === externalId)
-            : undefined;
-        if (!site) {
-          return;
-        }
-
-        // Название площадки и снаряды — словами, как в карточке.
-        const readableEquipment = equipmentLabels(site.equipment).join(", ");
-
-        // Быстрый попап для мгновенной идентификации
-        new maplibregl.Popup({ closeButton: false, closeOnClick: true })
-          .setLngLat(geometry.coordinates)
-          .setHTML(
-            `<div style="font-size: 0.9rem">
-              <strong style="display: block">${escapeHtml(site.name || messages["map.popup.noName"])}</strong>
-              <span style="opacity: 0.8">${escapeHtml(readableEquipment || "—")}</span>
-            </div>`,
-          )
-          .addTo(map);
-
-        setSelectedSite(site);
-        setActivePanel("details");
-      });
 
       map.on("moveend", scheduleFetch);
       void fetchSites();
@@ -294,93 +538,68 @@ export default function MapView() {
       if (fetchTimerRef.current) {
         clearTimeout(fetchTimerRef.current);
       }
+      if (errorTimerRef.current) {
+        clearTimeout(errorTimerRef.current);
+      }
+      markerRef.current?.remove();
+      markerRef.current = null;
       map.remove();
       mapRef.current = null;
     };
-  }, [fetchSites]);
+  }, [fetchSites, syncPins, openCard, closeCard]);
 
-  useEffect(() => {
-    const map = mapRef.current;
-    const source = map?.getSource("sites") as maplibregl.GeoJSONSource | undefined;
-    if (!map || !source) {
-      return;
-    }
-
-    source.setData({
-      type: "FeatureCollection",
-      features: sites.map((site) => ({
-        type: "Feature" as const,
-        geometry: {
-          type: "Point" as const,
-          coordinates: [site.location.lon, site.location.lat],
-        },
-        properties: {
-          externalId: site.externalId,
-          name: site.name,
-          equipment: site.equipment.join(", "),
-        },
-      })),
-    });
-  }, [sites]);
-
-  const handleMyLocation = () => {
-    if (!navigator.geolocation) {
-      alert(messages["map.geolocation.unsupported"]);
-      return;
-    }
-
-    navigator.geolocation.getCurrentPosition(
-      (pos) => {
-        const { longitude, latitude } = pos.coords;
-        mapRef.current?.flyTo({
-          center: [longitude, latitude],
-          zoom: 15,
-        });
-      },
-      () => {
-        // Координаты не логируем (приватность). Сообщение единое для denied/failed.
-        alert(messages["map.geolocation.denied"]);
-      },
-      { enableHighAccuracy: true },
-    );
-  };
-
-  const sidePanelOpen = activePanel !== null && !isMobile;
+  const sidePanelOpen = isFiltersOpen && !isMobile;
+  const selectedSite = sites.find((site) => site.id === selectedSiteId) ?? null;
+  const isCardShown = selectedSite !== null && isCardOpen && !isDetailsOpen;
 
   return (
-    <div style={{ position: "relative", width: "100vw", height: "100vh" }}>
+    <div
+      className={styles.map}
+      data-testid="map-root"
+      data-selected-site={selectedSiteId ?? ""}
+      data-my-location={myLocation ? "on" : "off"}
+    >
+      <h1 className={styles.srOnly}>{messages["map.title"]}</h1>
+
       {/*
-        Заголовок и ссылка на игру — одним рядом поверх карты. Пустоты ряда карту не
+        Плашка и ссылка на игру — одним рядом поверх карты. Пустоты ряда карту не
         перекрывают: она остаётся перетаскиваемой вплоть до краёв плашек. Когда на широком
-        экране слева открыта панель, ряд отступает вправо — иначе панель его накрывает;
-        заодно он не заезжает на кнопки масштаба в правом верхнем углу.
+        экране слева открыта панель фильтров, ряд отступает вправо — иначе панель его накрывает.
       */}
       <div
-        style={{
-          position: "absolute",
-          top: "1rem",
-          left: sidePanelOpen ? `${SIDE_PANEL_WIDTH + 16}px` : "1rem",
-          right: sidePanelOpen ? "3.5rem" : "1rem",
-          zIndex: 10,
-          display: "flex",
-          flexWrap: "wrap",
-          alignItems: "center",
-          gap: "0.5rem",
-          pointerEvents: "none",
-        }}
+        className={styles.topRow}
+        style={
+          sidePanelOpen
+            ? { left: `${SIDE_PANEL_WIDTH + CARD_GAP}px`, right: "3.5rem" }
+            : undefined
+        }
       >
-        <h1 className="page-title" style={{ position: "static", pointerEvents: "auto" }}>
-          {messages["map.title"]}
-        </h1>
+        <div className={styles.brand} data-testid="map-brand">
+          <span className={styles.brandIcon}>
+            <PullUpBarIcon />
+          </span>
+          <span>{messages["app.title"]}</span>
+        </div>
         <GameLink compact />
       </div>
 
       <div ref={containerRef} style={{ width: "100%", height: "100%" }} data-testid="map" />
 
       <MapControls
+        isMyLocationOn={myLocation !== null}
         onMyLocation={handleMyLocation}
-        onToggleFilters={() => setActivePanel(activePanel === "filters" ? null : "filters")}
+        onToggleFilters={() => setIsFiltersOpen(!isFiltersOpen)}
       />
+
+      {geolocationError && (
+        <div
+          role="alert"
+          className={styles.geolocationError}
+          data-testid="map-geolocation-error"
+        >
+          {geolocationError}
+        </div>
+      )}
 
       {fetchState === "loading" && (
         <div
@@ -388,16 +607,8 @@ export default function MapView() {
           role="status"
           aria-live="polite"
           style={{
-            position: "absolute",
-            top: "4.5rem",
-            left: "50%",
-            transform: "translateX(-50%)",
+            ...statusStyle,
             backgroundColor: "var(--bg-color, white)",
-            padding: "0.5rem 1rem",
-            borderRadius: "20px",
-            fontSize: "0.85rem",
-            boxShadow: "0 2px 8px rgba(0,0,0,0.1)",
-            zIndex: 15,
           }}
         >
           {messages["map.state.loading"]}
@@ -409,17 +620,9 @@ export default function MapView() {
           data-testid="map-status-error"
           role="alert"
           style={{
-            position: "absolute",
-            top: "4.5rem",
-            left: "50%",
-            transform: "translateX(-50%)",
+            ...statusStyle,
             backgroundColor: "var(--error-bg)",
             color: "var(--error-text, #c0392b)",
-            padding: "0.5rem 1rem",
-            borderRadius: "20px",
-            fontSize: "0.85rem",
-            boxShadow: "0 2px 8px rgba(0,0,0,0.1)",
-            zIndex: 15,
           }}
         >
           {messages["map.state.error"]}
@@ -431,16 +634,8 @@ export default function MapView() {
           data-testid="map-status-empty"
           role="status"
           style={{
-            position: "absolute",
-            top: "4.5rem",
-            left: "50%",
-            transform: "translateX(-50%)",
+            ...statusStyle,
             backgroundColor: "var(--bg-color, white)",
-            padding: "0.5rem 1rem",
-            borderRadius: "20px",
-            fontSize: "0.85rem",
-            boxShadow: "0 2px 8px rgba(0,0,0,0.1)",
-            zIndex: 15,
             maxWidth: "80vw",
             textAlign: "center",
           }}
@@ -460,60 +655,83 @@ export default function MapView() {
 
       <ResponsivePanel
         mode={isMobile ? "mobile" : "desktop"}
-        isOpen={activePanel === "filters"}
-        onClose={() => setActivePanel(null)}
+        isOpen={isFiltersOpen}
+        onClose={() => setIsFiltersOpen(false)}
         title={messages["map.controls.filters"]}
       >
         <EquipmentFilter selected={equipment} onChange={setEquipment} />
       </ResponsivePanel>
 
-      <ResponsivePanel
-        mode={isMobile ? "mobile" : "desktop"}
-        isOpen={activePanel === "details"}
-        onClose={() => {
-          setActivePanel(null);
-          setSelectedSite(null);
-        }}
-        title={messages["map.details.title"]}
+      {/*
+        Метки рисуются на холсте и для вспомогательных технологий невидимы. Список площадок
+        даёт к ним доступ с клавиатуры и экранным диктором: одна остановка Tab, стрелки
+        листают площадки, Enter открывает карточку.
+      */}
+      <div
+        role="listbox"
+        aria-label={messages["map.sitesList"]}
+        tabIndex={0}
+        className={styles.srOnly}
+        data-testid="map-sites-list"
+        onKeyDown={handleSitesKeyDown}
       >
-        {selectedSite ? (
-          <SiteDetails site={selectedSite} />
-        ) : (
-          <p style={{ opacity: 0.7 }}>{messages["map.details.empty"]}</p>
-        )}
-      </ResponsivePanel>
+        {sites.map((site, index) => (
+          <div
+            key={site.id}
+            role="option"
+            aria-selected={index === activeSiteIndex}
+          >
+            {site.name || messages["app.noName"]}
+          </div>
+        ))}
+      </div>
 
       {/*
         Атрибуция обязательна: OpenStreetMap (ODbL), OpenMapTiles и OpenFreeMap. Встроенная
         плашка MapLibre выключена: на сенсорных устройствах она разворачивается на всю ширину
         и закрывала эту подпись.
       */}
-      <footer
-        className="map-footer"
+      <div
+        className={styles.dock}
         style={
           sidePanelOpen
             ? {
-                left: `${SIDE_PANEL_WIDTH + 16}px`,
+                left: `${SIDE_PANEL_WIDTH + CARD_GAP}px`,
                 // Правый край — до кнопок управления (44 px у правого края).
-                right: "4.25rem",
-                // Плашка центрируется и не выходит за пределы места правее панели.
-                maxWidth: `calc(100% - ${SIDE_PANEL_WIDTH + 16}px - 4.25rem)`,
+                paddingRight: "4.25rem",
               }
             : undefined
         }
       >
-        <a href="https://www.openstreetmap.org/copyright" rel="license">
-          {messages["map.attribution"]}
-        </a>
-        {" ("}
-        <a href="https://www.openstreetmap.org/copyright" rel="license">
-          {messages["map.license"]}
-        </a>
-        {") · "}
-        <a href="https://www.openmaptiles.org/">{messages["map.openmaptiles"]}</a>
-        {" · "}
-        <a href="https://openfreemap.org/">{messages["map.openfreemap"]}</a>
-      </footer>
+        {isCardShown && (
+          <SiteCard
+            key={selectedSite.id}
+            site={selectedSite}
+            onDetails={() => setIsDetailsOpen(true)}
+            onClose={closeCard}
+          />
+        )}
+
+        <div className={styles.dockFooter}>
+          <footer className="map-footer">
+            <a href="https://www.openstreetmap.org/copyright" rel="license">
+              {messages["map.attribution"]}
+            </a>
+            {" ("}
+            <a href="https://www.openstreetmap.org/copyright" rel="license">
+              {messages["map.license"]}
+            </a>
+            {") · "}
+            <a href="https://www.openmaptiles.org/">{messages["map.openmaptiles"]}</a>
+            {" · "}
+            <a href="https://openfreemap.org/">{messages["map.openfreemap"]}</a>
+          </footer>
+        </div>
+      </div>
+
+      {selectedSite && isDetailsOpen && (
+        <SiteModal site={selectedSite} onClose={() => setIsDetailsOpen(false)} />
+      )}
     </div>
   );
 }
