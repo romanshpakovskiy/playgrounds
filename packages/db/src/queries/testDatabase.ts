@@ -28,17 +28,19 @@ export const createTestDatabase = () => {
     return database;
   };
 
+  // Подключается при необходимости: перед первым тестом файла база может быть не пуста —
+  // например, после `pnpm db:seed` в той же базе.
   const clear = async (): Promise<void> => {
-    if (!database) {
-      return;
-    }
-    await database.execute(sql`DELETE FROM site_proposals`);
-    await database.execute(sql`DELETE FROM sites`);
-    await database.execute(sql`DELETE FROM photos`);
+    const db = getDatabase();
+    await db.execute(sql`DELETE FROM site_proposals`);
+    await db.execute(sql`DELETE FROM sites`);
+    await db.execute(sql`DELETE FROM photos`);
   };
 
   const close = async (): Promise<void> => {
-    await clear();
+    if (database) {
+      await clear();
+    }
     await client?.end({ timeout: 5 });
     client = undefined;
     database = undefined;

@@ -17,6 +17,7 @@ import {
   findNearbySites,
   findSiteById,
   findSitesInBoundingBox,
+  syncOsmSnapshot,
   upsertOsmSites,
 } from "./queries/sites";
 import {
@@ -49,9 +50,11 @@ export {
   ProposalNotFoundError,
   siteProposals,
   sites,
+  syncOsmSnapshot,
   updateSite,
   upsertOsmSites,
 };
+export type { OsmSyncResult } from "./queries/sites";
 export type { PhotoContent } from "./queries/photos";
 export type { ProposalDecision } from "./queries/proposals";
 export type { SiteFields, SitePatch, SitePhotoChange } from "./queries/siteEdits";
