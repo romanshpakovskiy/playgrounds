@@ -1,0 +1,210 @@
+/*
+ * Вход администратора: карточка 400 px поверх затемнённого фона. Токены — из globals.css
+ * и спецификации 0004; карта и меню админки появятся в TASK-45.
+ */
+.page {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+  min-height: 100%;
+  padding: 16px;
+  overflow-y: auto;
+  background:
+    radial-gradient(
+      circle at 18% 16%,
+      color-mix(in srgb, var(--accent-color) 22%, Canvas),
+      transparent 42%
+    ),
+    linear-gradient(135deg, color-mix(in srgb, CanvasText 7%, Canvas), Canvas);
+  color: CanvasText;
+}
+
+.card {
+  box-sizing: border-box;
+  width: min(400px, calc(100vw - 32px));
+  margin: auto;
+  padding: 28px 24px;
+  border-radius: 18px;
+  background: var(--bg-color);
+  box-shadow: 0 20px 50px rgb(0 0 0 / 0.25);
+  color: CanvasText;
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 1.05rem;
+  font-weight: 800;
+  letter-spacing: -0.01em;
+}
+
+.brandIcon {
+  display: inline-flex;
+  color: #2257d6;
+}
+
+.title {
+  margin: 1.1rem 0 0.35rem;
+  font-size: 1.35rem;
+  line-height: 1.25;
+}
+
+.hint {
+  margin: 0 0 1.25rem;
+  color: color-mix(in srgb, CanvasText 64%, Canvas);
+  font-size: 0.9rem;
+  line-height: 1.45;
+}
+
+.form {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.label {
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+
+.input {
+  box-sizing: border-box;
+  width: 100%;
+  height: 44px;
+  padding: 0 12px;
+  border: 1px solid color-mix(in srgb, CanvasText 36%, Canvas);
+  border-radius: 10px;
+  background: var(--bg-color);
+  color: CanvasText;
+  font: inherit;
+  font-size: 0.95rem;
+}
+
+.input:focus-visible {
+  outline: 2px solid var(--accent-color);
+  outline-offset: 1px;
+}
+
+.input[aria-invalid="true"] {
+  border-color: var(--error-text);
+}
+
+.passwordRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.passwordInput {
+  flex: 1;
+  min-width: 0;
+}
+
+.showButton {
+  flex: none;
+  min-width: 44px;
+  height: 44px;
+  padding: 0 6px;
+  border: none;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--accent-strong-color);
+  font: inherit;
+  font-size: 0.85rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.showButton:hover {
+  background: color-mix(in srgb, CanvasText 6%, Canvas);
+}
+
+.showButton:focus-visible {
+  outline: 2px solid var(--accent-color);
+  outline-offset: 1px;
+}
+
+.error {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--error-bg);
+  color: var(--error-text);
+  font-size: 0.9rem;
+  line-height: 1.4;
+}
+
+.submit {
+  width: 100%;
+  height: 48px;
+  margin-top: 2px;
+  border: none;
+  border-radius: 10px;
+  background: var(--accent-strong-color);
+  color: #ffffff;
+  font: inherit;
+  font-size: 1rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.submit:disabled {
+  opacity: 0.65;
+  cursor: default;
+}
+
+.submit:focus-visible {
+  outline: 2px solid var(--accent-color);
+  outline-offset: 2px;
+}
+
+.back {
+  display: inline-block;
+  margin-top: 1.1rem;
+  color: var(--accent-strong-color);
+  font-size: 0.9rem;
+}
+
+.back:focus-visible {
+  outline: 2px solid var(--accent-color);
+  outline-offset: 2px;
+}
+
+.loggedIn {
+  margin: 1.25rem 0 1rem;
+  font-size: 1rem;
+  overflow-wrap: anywhere;
+}
+
+.logout {
+  width: 100%;
+  height: 44px;
+  border: 1px solid var(--error-text);
+  border-radius: 10px;
+  background: transparent;
+  color: var(--error-text);
+  font: inherit;
+  font-size: 0.95rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.logout:disabled {
+  opacity: 0.65;
+  cursor: default;
+}
+
+.logout:focus-visible {
+  outline: 2px solid var(--accent-color);
+  outline-offset: 2px;
+}

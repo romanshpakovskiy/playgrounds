@@ -1,6 +1,10 @@
 export { closeDb, getDb } from "./connection";
 export type { Database, QueryExecutor, Transaction } from "./connection";
 export { geographyPoint, parseGeographyPoint } from "./geography";
+export {
+  readProposalForCheck,
+  removePendingProposalForCheck,
+} from "./queries/testDatabase";
 import { checkDatabaseHealth } from "./queries/health";
 import {
   deletePhoto,

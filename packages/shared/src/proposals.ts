@@ -68,6 +68,97 @@ export const sitePatchSchema = z
   .refine((patch) => Object.keys(patch).length > 0, "the patch changes nothing");
 export type SitePatch = z.infer<typeof sitePatchSchema>;
 
+/** Поля формы площадки: сервер отказывает по полю, клиент показывает ошибку у этого поля. */
+export const proposalFieldSchema = z.enum([
+  "form",
+  "name",
+  "description",
+  "address",
+  "location",
+  "equipment",
+  "photo",
+]);
+export type ProposalField = z.infer<typeof proposalFieldSchema>;
+
+/**
+ * Причина отказа по полю — устойчивый код: текст к нему клиент берёт из i18n.
+ * `invalid` — данные не разобрались или не относятся ни к одному полю.
+ */
+export const proposalFieldReasonSchema = z.enum([
+  "invalid",
+  "required",
+  "too_long",
+  "unknown_value",
+  "invalid_value",
+  "photo_too_large",
+  "photo_type",
+  "photo_broken",
+]);
+export type ProposalFieldReason = z.infer<typeof proposalFieldReasonSchema>;
+
+/** Одна ошибка: поле, код причины и пояснение сервера. */
+export const proposalFieldErrorSchema = z
+  .object({
+    field: proposalFieldSchema,
+    reason: proposalFieldReasonSchema,
+    message: z.string().min(1),
+  })
+  .strict();
+export type ProposalFieldError = z.infer<typeof proposalFieldErrorSchema>;
+
+/** Ответ 400 маршрута POST /api/proposals: что именно не принято. */
+export const proposalErrorsSchema = z
+  .object({
+    error: z.literal("invalid_proposal"),
+    errors: z.array(proposalFieldErrorSchema).min(1),
+  })
+  .strict();
+
+/** Ответ 201: идентификатор созданной заявки. */
+export const proposalCreatedSchema = z.object({ id: z.uuid() }).strict();
+
+const fieldOf = (path: readonly PropertyKey[]): ProposalField => {
+  const head = path[0];
+  return proposalFieldSchema.safeParse(head).success
+    ? (head as ProposalField)
+    : "form";
+};
+
+/** Причина по коду ошибки Zod: у каждого поля свои осмысленные отказы. */
+const reasonOf = (field: ProposalField, code: string): ProposalFieldReason => {
+  if (field === "name") {
+    return code === "too_small" ? "required" : code === "too_big" ? "too_long" : "invalid";
+  }
+  if (field === "description" || field === "address") {
+    return code === "too_big" ? "too_long" : "invalid";
+  }
+  if (field === "location") {
+    // Не число, вне диапазона или не объект — всё равно точка не годится.
+    return "invalid_value";
+  }
+  if (field === "equipment") {
+    return code === "invalid_value" ? "unknown_value" : "invalid";
+  }
+  return "invalid";
+};
+
+/**
+ * Переводит ошибки проверки `siteInputSchema` в перечень ошибок полей: клиент показывает
+ * текст у нужного поля по коду причины. Повторы (одно поле, одна причина) схлопываются.
+ */
+export const toProposalFieldErrors = (error: z.ZodError): ProposalFieldError[] => {
+  const errors: ProposalFieldError[] = [];
+  for (const issue of error.issues) {
+    const field = fieldOf(issue.path);
+    const reason = reasonOf(field, issue.code);
+    if (errors.some((known) => known.field === field && known.reason === reason)) {
+      continue;
+    }
+    errors.push({ field, reason, message: issue.message });
+  }
+  return errors;
+};
+
 /** Заявка посетителя на новую площадку. Непроверенная заявка публично недоступна. */
 export const proposalSchema = z
   .object({

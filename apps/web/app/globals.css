@@ -12,9 +12,18 @@
   --soft-color: color-mix(in srgb, CanvasText 4%, Canvas);
   --border-color: color-mix(in srgb, GrayText 40%, Canvas);
   --accent-color: #ff6b35;
+  /*
+   * Цвет для кнопок и меток с белым текстом: акцент, затемнённый до контраста не ниже 4.5:1
+   * (на чистом #ff6b35 белый текст даёт 2.8:1). Меняется вместе с акцентом.
+   */
+  --accent-strong-color: color-mix(in srgb, var(--accent-color) 72%, black);
   --plaque-bg: color-mix(in srgb, Canvas 82%, transparent);
   --error-bg: color-mix(in srgb, #c0392b 15%, Canvas);
-  --error-text: light-dark(#c0392b, #ffb3ab);
+  /*
+   * Текст ошибки темнее прежнего #c0392b: на фоне --error-bg тот давал контраст 4,34:1
+   * вместо 4,5:1. В светлой теме — цвет «опасность» из спецификации 0004.
+   */
+  --error-text: light-dark(#b42318, #ffb3ab);
 }
 
 html, body {
@@ -29,34 +38,26 @@ html, body {
   width: 100vw;
 }
 
-.page-title {
-  position: absolute;
-  top: 1rem;
-  left: 1rem;
-  z-index: 10;
-  margin: 0;
-  padding: 0.5rem 1rem;
-  background: var(--plaque-bg);
-  backdrop-filter: blur(4px);
-  border-radius: 8px;
-  box-shadow: 0 2px 8px rgba(0,0,0,0.1);
-  font-size: 1.25rem;
+/*
+ * Кнопки масштаба MapLibre стоят под кнопками местоположения и фильтров (те — 2 × 48 px с
+ * отступами) и выровнены с ними по правому краю.
+ */
+div.maplibregl-ctrl-top-right {
+  top: 7.5rem;
+}
+
+div.maplibregl-ctrl-top-right > .maplibregl-ctrl {
+  margin-right: 1rem;
 }
 
 /*
- * Подпись атрибуции — стеклянная плашка, как заголовок. На телефоне стоит слева и не заходит
- * под кнопки управления в правом нижнем углу.
+ * Подпись атрибуции — стеклянная плашка, как заголовок. Ширину занимает по тексту, а место
+ * в нижнем ряду карты ей выделяет ряд (MapView.module.css, .dock).
  */
 .map-footer {
-  position: absolute;
-  bottom: 1rem;
-  left: 1rem;
-  right: 1rem;
-  z-index: 10;
   box-sizing: border-box;
   width: max-content;
-  max-width: calc(100% - 2rem);
-  margin: 0 auto;
+  max-width: 100%;
   padding: 0.3rem 0.75rem;
   border-radius: 8px;
   background: var(--plaque-bg);
@@ -69,10 +70,6 @@ html, body {
 
 @media (max-width: 767px) {
   .map-footer {
-    left: 0.75rem;
-    right: auto;
-    max-width: calc(100% - 5.25rem);
-    margin: 0;
     text-align: left;
   }
 }

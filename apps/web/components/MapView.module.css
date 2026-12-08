@@ -1,0 +1,970 @@
+/*
+ * Элементы поверх карты: значения — токены из спецификации 0004 (прототип).
+ * Тёмная тема устройства поддерживается системными цветами, как и остальное приложение.
+ */
+.map {
+  --map-text: light-dark(#16181d, CanvasText);
+  --map-text-secondary: light-dark(#3d424d, color-mix(in srgb, CanvasText 82%, Canvas));
+  --map-text-muted: light-dark(#5c6270, color-mix(in srgb, CanvasText 64%, Canvas));
+  --map-surface: light-dark(#ffffff, Canvas);
+  --map-file-bg: light-dark(#f7f8f5, var(--soft-color));
+  --map-divider: light-dark(#ecedef, var(--border-color));
+  /* Поля, кнопка точки, сообщения: токены формы из спецификации 0004, в тёмной теме — системные цвета. */
+  --map-input-border: light-dark(#cdd0d6, color-mix(in srgb, CanvasText 36%, Canvas));
+  --map-accent-text: light-dark(
+    var(--accent-strong-color),
+    color-mix(in srgb, var(--accent-color) 55%, white)
+  );
+  --map-success: light-dark(#15803d, #6ee7a0);
+  --map-success-text: light-dark(#14532d, #b8f5cd);
+  --map-success-bg: light-dark(#ecf8f0, color-mix(in srgb, #15803d 22%, Canvas));
+  --map-plaque-border: light-dark(transparent, rgb(255 255 255 / 0.22));
+  --map-shadow-control: 0 2px 10px rgb(22 24 29 / 0.12);
+  --map-shadow-card: 0 10px 30px rgb(22 24 29 / 0.16);
+  --map-shadow-modal: 0 20px 50px rgb(0 0 0 / 0.25);
+
+  position: relative;
+  width: 100vw;
+  height: 100vh;
+  color: var(--map-text);
+  font-size: 14px;
+}
+
+/* Текст, который читают только экранные дикторы. */
+.srOnly {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* Верхний ряд: плашка и ссылка на игру. Пустоты ряда карту не перекрывают. */
+.topRow {
+  position: absolute;
+  top: 1rem;
+  left: 1rem;
+  right: 1rem;
+  z-index: 10;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  pointer-events: none;
+}
+
+.brand {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  gap: 8px;
+  height: 44px;
+  box-sizing: border-box;
+  padding: 0 14px;
+  border-radius: 12px;
+  background: var(--plaque-bg);
+  backdrop-filter: blur(4px);
+  box-shadow: var(--map-shadow-control);
+  color: var(--map-text);
+  font-size: 1.05rem;
+  font-weight: 800;
+  letter-spacing: -0.01em;
+  pointer-events: auto;
+}
+
+.brandIcon {
+  flex: none;
+  color: #2257d6;
+}
+
+/* «Предложить площадку»: основная кнопка в верхнем ряду, со значком-плюсом. */
+.suggestButton {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  align-self: center;
+  flex: none;
+  border-radius: 12px;
+  pointer-events: auto;
+}
+
+/* Кнопки справа сверху, друг под другом. */
+.controls {
+  position: absolute;
+  top: 1rem;
+  right: 1rem;
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.controlButton {
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  padding: 0;
+  border: none;
+  border-radius: 12px;
+  background: var(--map-surface);
+  box-shadow: var(--map-shadow-control);
+  color: var(--map-text);
+  cursor: pointer;
+}
+
+.controlButton:focus-visible {
+  outline: 2px solid var(--accent-color);
+  outline-offset: 2px;
+}
+
+@media (hover: hover) {
+  .controlButton:hover {
+    background: color-mix(in srgb, var(--map-text) 6%, var(--map-surface));
+  }
+}
+
+/* Местоположение показано: кнопка нажата. */
+.controlButton[aria-pressed="true"] {
+  background: var(--accent-strong-color);
+  color: #ffffff;
+}
+
+/* Сообщение о сбое геолокации — под плашкой слева, не доходя до кнопок справа. */
+.geolocationError {
+  position: absolute;
+  top: 4.5rem;
+  left: 1rem;
+  z-index: 25;
+  box-sizing: border-box;
+  width: max-content;
+  /* Ширина — всё, что левее колонки кнопок (48 px) с отступами. */
+  max-width: calc(100% - 5.5rem);
+  padding: 0.6rem 0.9rem;
+  border-radius: 12px;
+  background: var(--error-bg);
+  box-shadow: var(--map-shadow-control);
+  color: var(--error-text, #c0392b);
+  font-size: 0.9rem;
+  line-height: 1.4;
+}
+
+/* Метка «Вы здесь»: точка с пульсом и подпись. */
+.youAreHere {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  cursor: default;
+}
+
+.youAreHereDot {
+  position: relative;
+  display: block;
+  width: 16px;
+  height: 16px;
+  box-sizing: border-box;
+  border: 3px solid #ffffff;
+  border-radius: 50%;
+  background: #2257d6;
+  box-shadow: 0 1px 4px rgb(0 0 0 / 0.3);
+}
+
+.youAreHerePulse {
+  position: absolute;
+  inset: -9px;
+  display: block;
+  border-radius: 50%;
+  background: rgb(34 87 214 / 0.28);
+  animation: pulse 1.8s ease-out infinite;
+}
+
+.youAreHereLabel {
+  margin-top: 4px;
+  padding: 2px 8px;
+  border-radius: 8px;
+  background: light-dark(#ffffff, #1c1e23);
+  box-shadow: 0 2px 10px rgb(22 24 29 / 0.12);
+  color: var(--map-text);
+  font-size: 0.8rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+/* Сообщение о результате: тёмная плашка сверху по центру, с зелёной галочкой. */
+/*
+ * Ширина по тексту, но в пределах экрана. Отступы заданы с обеих сторон: при `left: 50%`
+ * доступной была бы только правая половина, и на телефоне текст разбивался бы на много строк.
+ */
+.notice {
+  position: absolute;
+  top: var(--status-top, 4.5rem);
+  right: 0;
+  left: 0;
+  z-index: 40;
+  display: flex;
+  align-items: center;
+  box-sizing: border-box;
+  width: max-content;
+  max-width: calc(100% - 2rem);
+  margin: 0 auto;
+  gap: 10px;
+  padding: 10px 16px;
+  border: 1px solid var(--map-plaque-border);
+  border-radius: 12px;
+  background: #16181d;
+  box-shadow: var(--map-shadow-card);
+  color: #ffffff;
+  font-size: 14px;
+  font-weight: 600;
+  animation: rise 0.18s ease-out;
+}
+
+.notice svg {
+  flex: none;
+  color: #6ee7a0;
+}
+
+/*
+ * Выбор точки: карта слегка тонирована и не перехватывает жесты — её можно двигать
+ * и масштабировать. Курсор-крест на холст ставит класс `maplibregl-crosshair` из стилей
+ * самой карты (MapView.tsx кладёт его на корневой элемент).
+ */
+.pickingTint {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  background: rgb(22 24 29 / 0.14);
+  pointer-events: none;
+}
+
+/* Подсказка внизу по центру, над подписью атрибуции. */
+/* Подсказка внизу по центру, над подписью атрибуции; ширина — как у уведомления. */
+.pickingHint {
+  position: absolute;
+  bottom: 3.5rem;
+  right: 0;
+  left: 0;
+  z-index: 30;
+  display: flex;
+  align-items: center;
+  box-sizing: border-box;
+  width: max-content;
+  max-width: calc(100% - 2rem);
+  margin: 0 auto;
+  gap: 12px;
+  padding: 8px 8px 8px 16px;
+  border: 1px solid var(--map-plaque-border);
+  border-radius: 12px;
+  background: #16181d;
+  box-shadow: var(--map-shadow-card);
+  color: #ffffff;
+  font-size: 14px;
+  font-weight: 600;
+  animation: rise 0.18s ease-out;
+}
+
+.pickingCancel {
+  flex: none;
+  height: 36px;
+  padding: 0 14px;
+  border: none;
+  border-radius: 10px;
+  background: #3a3d45;
+  color: #ffffff;
+  cursor: pointer;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.pickingCancel:focus-visible {
+  outline: 2px solid #ffffff;
+  outline-offset: 2px;
+}
+
+@media (hover: hover) {
+  .pickingCancel:hover {
+    background: #474b54;
+  }
+}
+
+/* Метка-черновик новой площадки: капля с плюсом, остриё в выбранной точке. */
+.draftPin {
+  display: block;
+  width: 44px;
+  height: 55px;
+  color: var(--accent-strong-color);
+  cursor: default;
+  filter: drop-shadow(0 2px 3px rgb(0 0 0 / 0.25));
+}
+
+.draftPin svg {
+  display: block;
+}
+
+@keyframes pulse {
+  0% {
+    transform: scale(0.5);
+    opacity: 0.9;
+  }
+  70% {
+    transform: scale(1.6);
+    opacity: 0;
+  }
+  100% {
+    transform: scale(1.6);
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .youAreHerePulse {
+    animation: none;
+    opacity: 0.4;
+  }
+}
+
+/*
+ * Нижний ряд карты: карточка площадки прижата вправо, подпись атрибуции стоит слева от неё,
+ * по центру оставшейся ширины. Они в одном ряду, поэтому перекрыться не могут.
+ * Пустоты ряда карту не перекрывают.
+ */
+.dock {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 20;
+  display: flex;
+  flex-direction: row-reverse;
+  align-items: flex-end;
+  gap: 1rem;
+  padding: 0 1rem 1rem;
+  pointer-events: none;
+}
+
+.dockFooter {
+  display: flex;
+  flex: 1 1 0;
+  justify-content: center;
+  min-width: 0;
+}
+
+/* Карточка площадки: 360 px. */
+.siteCard {
+  position: relative;
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  box-sizing: border-box;
+  width: 360px;
+  max-width: 100%;
+  padding: 16px;
+  border-radius: 14px;
+  background: var(--map-surface);
+  box-shadow: var(--map-shadow-card);
+  color: var(--map-text);
+  pointer-events: auto;
+  animation: rise 0.18s ease-out;
+}
+
+.cardHeader {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.cardTitle {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 800;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+
+.cardText {
+  margin: 0;
+  color: var(--map-text-secondary);
+  line-height: 1.5;
+}
+
+.cardAddress {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  color: var(--map-text-muted);
+}
+
+.cardAddress svg {
+  flex: none;
+}
+
+.closeButton {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 40px;
+  height: 40px;
+  margin: -8px -8px 0 0;
+  padding: 0;
+  border: none;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--map-text);
+  cursor: pointer;
+  font-size: 22px;
+  line-height: 1;
+}
+
+.closeButton:focus-visible {
+  outline: 2px solid var(--accent-color);
+  outline-offset: 2px;
+}
+
+@media (hover: hover) {
+  .closeButton:hover {
+    background: color-mix(in srgb, var(--map-text) 7%, transparent);
+  }
+}
+
+/* Основная кнопка: 44 px, цвет акцента затемнён, чтобы белый текст читался. */
+.primaryButton {
+  align-self: flex-start;
+  height: 44px;
+  padding: 0 16px;
+  border: none;
+  border-radius: 10px;
+  background: var(--accent-strong-color);
+  box-shadow: var(--map-shadow-control);
+  color: #ffffff;
+  cursor: pointer;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.primaryButton:focus-visible {
+  outline: 2px solid var(--accent-color);
+  outline-offset: 2px;
+}
+
+/* Недоступная кнопка полупрозрачна и не реагирует на наведение. */
+.primaryButton:disabled {
+  opacity: 0.5;
+  box-shadow: none;
+  cursor: not-allowed;
+}
+
+@media (hover: hover) {
+  .primaryButton:not(:disabled):hover {
+    background: color-mix(in srgb, var(--accent-color) 60%, black);
+  }
+}
+
+/* Окно «Подробнее»: 480 px поверх затемнения. */
+.modal {
+  width: 480px;
+  max-width: calc(100vw - 32px);
+  max-height: calc(100vh - 32px);
+  margin: auto;
+  padding: 0;
+  border: none;
+  border-radius: 16px;
+  background: var(--map-surface);
+  box-shadow: var(--map-shadow-modal);
+  color: var(--map-text);
+  overflow: auto;
+}
+
+.modal::backdrop {
+  background: rgb(22 24 29 / 0.38);
+}
+
+/* С формой окно само не прокручивается: прокручиваются поля, кнопка отправки закреплена внизу. */
+.modalPinned {
+  overflow: hidden;
+}
+
+.modalClose {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  background: var(--map-surface);
+  box-shadow: var(--map-shadow-control);
+}
+
+.photo {
+  display: grid;
+  place-items: center;
+  height: 200px;
+  box-sizing: border-box;
+  border-bottom: 1px solid var(--map-divider);
+  background: var(--map-file-bg);
+  overflow: hidden;
+}
+
+.photoImage {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.photoMissing {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  color: var(--map-text-muted);
+}
+
+.modalBody {
+  padding: 20px 24px 24px;
+}
+
+.modalTitle {
+  margin: 0 0 4px;
+  padding-right: 40px;
+  font-size: 22px;
+  font-weight: 800;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+
+.section {
+  margin-top: 16px;
+}
+
+/* Подписи блоков: 12 px, полужирные, заглавными с разрядкой. */
+.sectionLabel {
+  margin-bottom: 4px;
+  color: var(--map-text-muted);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.sectionText {
+  margin: 0;
+  color: var(--map-text-secondary);
+  line-height: 1.5;
+}
+
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.chip {
+  padding: 2px 8px;
+  border: 1px solid var(--border-color);
+  border-radius: 8px;
+  background: var(--chip-color);
+  font-size: 13px;
+}
+
+/* Ссылки на маршрут: кнопки 40 px. */
+.routeLinks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.routeLink {
+  display: inline-flex;
+  align-items: center;
+  height: 40px;
+  box-sizing: border-box;
+  padding: 0 14px;
+  border-radius: 10px;
+  background: var(--accent-strong-color);
+  box-shadow: var(--map-shadow-control);
+  color: #ffffff;
+  font-size: 14px;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.routeLink:focus-visible {
+  outline: 2px solid var(--accent-color);
+  outline-offset: 2px;
+}
+
+@media (hover: hover) {
+  .routeLink:hover {
+    background: color-mix(in srgb, var(--accent-color) 60%, black);
+  }
+}
+
+.textLinks {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+}
+
+.textLink {
+  color: var(--accent-strong-color);
+  font-weight: 600;
+}
+
+.coordinates {
+  margin: 0;
+  color: var(--map-text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+/*
+ * Форма площадки: то же окно 480 px. Поля прокручиваются внутри, а кнопка отправки с
+ * сообщением всегда на экране — иначе на небольшом ноутбуке или телефоне она была бы
+ * за нижним краем.
+ */
+.form {
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  max-height: calc(100vh - 32px);
+  margin: 0;
+}
+
+.formBody {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.formLead {
+  margin: 0;
+  color: var(--map-text-secondary);
+  font-size: 14px;
+  line-height: 1.45;
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 14px;
+}
+
+.fieldLabel {
+  color: var(--map-text);
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+/* Поля формы: 44 px, рамка и радиус из спецификации. */
+.input {
+  box-sizing: border-box;
+  width: 100%;
+  height: 44px;
+  padding: 0 12px;
+  border: 1px solid var(--map-input-border);
+  border-radius: 10px;
+  background: var(--map-surface);
+  color: var(--map-text);
+  font: inherit;
+  font-size: 14px;
+}
+
+textarea.input {
+  height: auto;
+  min-height: 72px;
+  padding: 10px 12px;
+  line-height: 1.4;
+  resize: vertical;
+}
+
+.input::placeholder {
+  color: var(--map-text-muted);
+  opacity: 1;
+}
+
+.input:focus {
+  border-color: var(--accent-color);
+  outline: 2px solid var(--accent-color);
+  outline-offset: 1px;
+}
+
+.input[aria-invalid="true"] {
+  border-color: var(--error-text, #c0392b);
+}
+
+.fieldNote {
+  margin: 0;
+  color: var(--map-text-muted);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.fieldError {
+  margin: 0;
+  color: var(--error-text, #c0392b);
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.4;
+}
+
+/* Фото: пустое состояние — пунктирная кнопка; выбранный файл — строка с именем и «Убрать». */
+.photoPick {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  width: 100%;
+  height: 80px;
+  gap: 8px;
+  border: 1.5px dashed var(--map-input-border);
+  border-radius: 10px;
+  background: var(--map-file-bg);
+  color: var(--map-text);
+  cursor: pointer;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.photoPick:focus-visible {
+  outline: 2px solid var(--accent-color);
+  outline-offset: 2px;
+}
+
+@media (hover: hover) {
+  .photoPick:hover {
+    border-color: var(--accent-color);
+  }
+}
+
+.photoPicked {
+  display: flex;
+  align-items: center;
+  box-sizing: border-box;
+  width: 100%;
+  height: 44px;
+  gap: 8px;
+  padding: 0 6px 0 12px;
+  border: 1px solid var(--map-input-border);
+  border-radius: 10px;
+  background: var(--map-file-bg);
+  color: var(--map-text);
+}
+
+.photoPicked svg {
+  flex: none;
+}
+
+.photoName {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: hidden;
+  font-size: 14px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.photoRemove {
+  flex: none;
+  height: 32px;
+  padding: 0 10px;
+  border: none;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--map-text) 8%, transparent);
+  color: var(--map-text);
+  cursor: pointer;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.photoRemove:focus-visible {
+  outline: 2px solid var(--accent-color);
+  outline-offset: 2px;
+}
+
+@media (hover: hover) {
+  .photoRemove:hover {
+    background: color-mix(in srgb, var(--map-text) 14%, transparent);
+  }
+}
+
+.fileInput {
+  display: none;
+}
+
+/* Кнопка точки: цвет акцента; с выбранной точкой — зелёная рамка и светло-зелёный фон. */
+.pointButton {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  width: 100%;
+  height: 44px;
+  gap: 8px;
+  border: 1px solid var(--accent-color);
+  border-radius: 10px;
+  background: var(--map-surface);
+  color: var(--map-accent-text);
+  cursor: pointer;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.pointButton svg {
+  flex: none;
+}
+
+.pointButton:focus-visible {
+  outline: 2px solid var(--accent-color);
+  outline-offset: 2px;
+}
+
+@media (hover: hover) {
+  .pointButton:hover {
+    background: color-mix(in srgb, var(--accent-color) 8%, var(--map-surface));
+  }
+}
+
+.pointButtonPicked {
+  border-color: var(--map-success);
+  background: var(--map-success-bg);
+  color: var(--map-success-text);
+}
+
+@media (hover: hover) {
+  .pointButtonPicked:hover {
+    background: var(--map-success-bg);
+  }
+}
+
+/* Отметка снаряда: нажатая — цвет акцента с белым текстом. */
+.chipToggle {
+  height: 32px;
+  box-sizing: border-box;
+  padding: 0 12px;
+  border: 1px solid var(--map-input-border);
+  border-radius: 16px;
+  background: var(--map-surface);
+  color: var(--map-text);
+  cursor: pointer;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.chipToggle:focus-visible {
+  outline: 2px solid var(--accent-color);
+  outline-offset: 2px;
+}
+
+.chipToggle[aria-pressed="true"] {
+  border-color: var(--accent-strong-color);
+  background: var(--accent-strong-color);
+  color: #ffffff;
+}
+
+/* Низ формы: строка сообщения (подсказка или ошибка) и кнопка отправки справа. */
+.formFooter {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  padding: 12px 24px 20px;
+  border-top: 1px solid var(--map-divider);
+  background: var(--map-surface);
+  gap: 8px;
+}
+
+/* Высота строки зарезервирована: кнопка не прыгает, когда подсказка появляется и уходит. */
+.formMessage {
+  min-height: 20px;
+}
+
+.formMessage p {
+  margin: 0;
+  color: var(--map-text-secondary);
+  font-size: 14px;
+  line-height: 1.4;
+}
+
+/* Отказ сервера — красная плашка, её видно от кнопки, которую только что нажали. */
+.formMessage .formError {
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: var(--error-bg);
+  color: var(--error-text, #c0392b);
+}
+
+.formActions {
+  display: flex;
+  justify-content: flex-end;
+}
+
+@keyframes rise {
+  from {
+    transform: translateY(8px);
+    opacity: 0;
+  }
+  to {
+    transform: translateY(0);
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .siteCard,
+  .notice,
+  .pickingHint {
+    animation: none;
+  }
+}
+
+@media (max-width: 767px) {
+  /* Вторая строка верхнего ряда занимает место под плашкой: сообщения карты встают ниже. */
+  .map {
+    --status-top: 7.5rem;
+  }
+
+  .topRow {
+    row-gap: 0.5rem;
+  }
+
+  /* Кнопка не помещается в ряд с плашкой и ссылкой на игру: она занимает вторую строку одна. */
+  .topRow a {
+    order: 1;
+  }
+
+  .suggestButton {
+    order: 2;
+  }
+
+  .geolocationError {
+    top: 7.5rem;
+  }
+
+  /* На телефоне ряд становится колонкой: карточка во всю ширину, под ней подпись атрибуции. */
+  .dock {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0.5rem;
+  }
+
+  .dockFooter {
+    flex: none;
+    justify-content: flex-start;
+  }
+
+  .siteCard {
+    width: auto;
+    max-height: 45vh;
+    overflow-y: auto;
+  }
+}

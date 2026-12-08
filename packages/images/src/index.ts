@@ -1,4 +1,4 @@
-import { SITE_LIMITS } from "@playgrounds/shared";
+import { SITE_LIMITS, detectPhotoFormat } from "@playgrounds/shared";
 import sharp from "sharp";
 
 /** Длинная сторона сохранённого снимка (ADR 0006): окну хватает 480 px, на Retina — 1280. */
@@ -7,7 +7,8 @@ export const PHOTO_MAX_EDGE = 1280;
 /** Качество WebP: снимки получаются в 150–250 КБ без заметных артефактов. */
 const PHOTO_QUALITY = 82;
 
-export type PhotoFormat = "jpeg" | "png" | "webp";
+/** Формат снимка: JPEG, PNG или WebP. Определение по байтам — в общем пакете, им пользуется и форма. */
+export type { PhotoFormat } from "@playgrounds/shared";
 
 /** Почему снимок не принят. Код превращается в текст формы, текст — не в код. */
 export type PhotoErrorCode = "photo_too_large" | "photo_type" | "photo_broken";
@@ -30,31 +31,9 @@ export type ProcessedPhoto = Readonly<{
   mime: "image/webp";
 }>;
 
-const startsWith = (input: Uint8Array, signature: readonly number[]): boolean =>
-  signature.every((byte, index) => input[index] === byte);
-
-const JPEG_SIGNATURE = [0xff, 0xd8, 0xff];
-const PNG_SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
-/** `RIFF....WEBP`: четыре байта размера между signatures. */
-const RIFF_SIGNATURE = [0x52, 0x49, 0x46, 0x46];
-const WEBP_SIGNATURE = [0x57, 0x45, 0x42, 0x50];
-
-/**
- * Формат по первым байтам файла. Заявленному типу и расширению доверять нельзя, а без этой
- * проверки декодер принял бы SVG, GIF и другие форматы, которые проект не показывает.
- */
-export const detectPhotoFormat = (input: Uint8Array): PhotoFormat | null => {
-  if (startsWith(input, JPEG_SIGNATURE)) {
-    return "jpeg";
-  }
-  if (startsWith(input, PNG_SIGNATURE)) {
-    return "png";
-  }
-  if (startsWith(input, RIFF_SIGNATURE) && startsWith(input.subarray(8), WEBP_SIGNATURE)) {
-    return "webp";
-  }
-  return null;
-};
+// Формат по первым байтам файла определяет общий пакет: та же проверка отсекает чужой
+// файл ещё в форме, до отправки.
+export { detectPhotoFormat } from "@playgrounds/shared";
 
 /**
  * Готовит присланное фото к сохранению: поворачивает по EXIF, чтобы снимок остался

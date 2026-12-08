@@ -1,8 +1,13 @@
+import type { Proposal } from "@playgrounds/shared";
 import { sql } from "drizzle-orm";
 import { drizzle, type PostgresJsDatabase } from "drizzle-orm/postgres-js";
 import postgres, { type Sql } from "postgres";
+import { z } from "zod";
 
+import { getDb } from "../connection";
 import * as schema from "../schema";
+import { getPhoto } from "./photos";
+import { findProposalById } from "./proposals";
 
 /**
  * Подключение интеграционных тестов к тестовой базе. База одна на все файлы
@@ -55,3 +60,47 @@ export const rawRows = async (
   query: ReturnType<typeof sql>,
 ): Promise<Record<string, unknown>[]> =>
   database.execute(query) as unknown as Promise<Record<string, unknown>[]>;
+
+/** Заявка для сверки сквозным тестом: сама запись и размер сохранённого фото. */
+export type ProposalForCheck = Readonly<{
+  proposal: Proposal | null;
+  photoBytes: number | null;
+}>;
+
+/**
+ * Для сквозных тестов (Playwright): читает заявку и размер её фото из той базы, на которой
+ * работает проверяемое приложение (`DATABASE_URL`). Непроверенная заявка публично недоступна
+ * — иначе и не проверить, что она не попала на карту.
+ */
+export const readProposalForCheck = async (id: string): Promise<ProposalForCheck> => {
+  const database = getDb();
+  const proposal = await findProposalById(database, z.uuid().parse(id));
+  if (!proposal?.photoId) {
+    return { proposal, photoBytes: null };
+  }
+  return { proposal, photoBytes: (await getPhoto(database, proposal.photoId))?.data.length ?? null };
+};
+
+const removedPhotoSchema = z.array(z.object({ photo_id: z.uuid().nullable() }).strict());
+
+/**
+ * Для сквозных тестов: убирает непроверенную заявку вместе с её фото — тест оставляет базу
+ * как было. Заявку, по которой уже принято решение, не трогает и возвращает false.
+ */
+export const removePendingProposalForCheck = async (id: string): Promise<boolean> => {
+  const proposalId = z.uuid().parse(id);
+  return getDb().transaction(async (tx) => {
+    const rows = removedPhotoSchema.parse(
+      (await tx.execute(sql`
+        DELETE FROM site_proposals
+        WHERE site_proposals.id = ${proposalId} AND site_proposals.status = 'pending'
+        RETURNING site_proposals.photo_id AS photo_id
+      `)) as unknown,
+    );
+    const photoId = rows[0]?.photo_id;
+    if (photoId) {
+      await tx.execute(sql`DELETE FROM photos WHERE photos.id = ${photoId}`);
+    }
+    return rows.length === 1;
+  });
+};

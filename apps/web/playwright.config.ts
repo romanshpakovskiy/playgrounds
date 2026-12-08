@@ -1,8 +1,25 @@
 import { defineConfig } from "@playwright/test";
 
+import { ADMIN_EMAIL, ADMIN_PASSWORD_HASH } from "./e2e/support/admin";
+
 /** Порт сервера приложения: локально так запускают второй экземпляр, например на 3100. */
 const port = process.env.PORT ?? "3000";
 const baseURL = `http://127.0.0.1:${port}`;
+
+/**
+ * Тестовые ADMIN_* передаются серверу через webServer.env. Значения из окружения
+ * сохраняются, чтобы не потерять DATABASE_URL и другие настройки.
+ */
+const serverEnv: Record<string, string> = {};
+for (const [key, value] of Object.entries(process.env)) {
+  if (value !== undefined) {
+    serverEnv[key] = value;
+  }
+}
+serverEnv.ADMIN_EMAIL = ADMIN_EMAIL;
+serverEnv.ADMIN_PASSWORD_HASH = ADMIN_PASSWORD_HASH;
+// В CI сервер production, но e2e ходит по HTTP на loopback: Secure-cookie не нужна.
+serverEnv.ADMIN_COOKIE_SECURE = "0";
 
 export default defineConfig({
   testDir: "./e2e",
@@ -20,5 +37,7 @@ export default defineConfig({
     url: baseURL,
     reuseExistingServer: !process.env.CI,
     timeout: 180_000,
+    env: serverEnv,
   },
 });
+
