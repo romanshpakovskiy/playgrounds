@@ -18,7 +18,7 @@ import {
 import { sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
 
-import type { QueryExecutor } from "../connection";
+import type { Database, QueryExecutor } from "../connection";
 
 /** PostGIS отдаёт долготу и широту отдельными столбцами; публичная форма — объект `location`. */
 const toLocation = <Row extends { lon: number; lat: number }>({
@@ -128,6 +128,10 @@ export const buildOsmSitesUpsertQuery = (
     sql`, `,
   );
 
+  // Повторный импорт обновляет только те поля площадки, которые администратор не правил
+  // (ADR 0005, раздел 2): заблокированные остаются как есть. Описание, адрес и фото из OSM
+  // не приходят — запрос их не упоминает. Отметка удаления тоже не снимается: удалённая
+  // площадка не возвращается, пока объект есть в OSM.
   return sql`
     INSERT INTO sites (
       external_id, city, name, location, equipment, source_tags
@@ -135,9 +139,9 @@ export const buildOsmSitesUpsertQuery = (
     VALUES ${values}
     ON CONFLICT (external_id) WHERE external_id IS NOT NULL DO UPDATE SET
       city = EXCLUDED.city,
-      name = EXCLUDED.name,
-      location = EXCLUDED.location,
-      equipment = EXCLUDED.equipment,
+      name = CASE WHEN 'name' = ANY(sites.locked_fields) THEN sites.name ELSE EXCLUDED.name END,
+      location = CASE WHEN 'location' = ANY(sites.locked_fields) THEN sites.location ELSE EXCLUDED.location END,
+      equipment = CASE WHEN 'equipment' = ANY(sites.locked_fields) THEN sites.equipment ELSE EXCLUDED.equipment END,
       source_tags = EXCLUDED.source_tags,
       updated_at = now()
   `;
@@ -161,7 +165,9 @@ export const upsertOsmSites = async (
 
 /**
  * Удаляет записи города, которых нет в снимке OSM: площадка исчезла из OSM или перестала
- * проходить фильтр. Пустой снимок отклоняется — иначе удалился бы весь город.
+ * проходить фильтр. Вместе с записью уходят её отметка удаления (ADR 0005, раздел 3)
+ * и фото. Площадки, добавленные в приложении, импорт не видит: у них нет внешнего
+ * идентификатора. Пустой снимок отклоняется — иначе удалился бы весь город.
  */
 export const buildDeleteSitesMissingQuery = (
   city: string,
@@ -170,11 +176,20 @@ export const buildDeleteSitesMissingQuery = (
   const cityKey = cityKeySchema.parse(city);
   const snapshot = z.array(osmExternalIdSchema).min(1).parse([...externalIds]);
 
+  // `cleaned` главный запрос не читает, но выполняется всегда: удалять фото нужно
+  // вместе с записями, в одном шаге.
   return sql`
-    DELETE FROM sites
-    WHERE city = ${cityKey}
-      AND external_id != ALL(ARRAY(SELECT jsonb_array_elements_text(${JSON.stringify(snapshot)}::jsonb)))
-    RETURNING id
+    WITH gone AS (
+      DELETE FROM sites
+      WHERE city = ${cityKey}
+        AND source = 'osm'
+        AND external_id != ALL(ARRAY(SELECT jsonb_array_elements_text(${JSON.stringify(snapshot)}::jsonb)))
+      RETURNING id, photo_id
+    ), cleaned AS (
+      DELETE FROM photos
+      WHERE photos.id IN (SELECT photo_id FROM gone WHERE photo_id IS NOT NULL)
+    )
+    SELECT id FROM gone
   `;
 };
 
@@ -188,6 +203,38 @@ export const deleteSitesMissingFromSnapshot = async (
     buildDeleteSitesMissingQuery(city, externalIds),
   );
   return z.array(z.object({ id: z.uuid() })).parse(rows).length;
+};
+
+/** Итог сохранения снимка OSM по городу. */
+export type OsmSyncResult = Readonly<{
+  /** Обработано записей: добавлено и обновлено. */
+  imported: number;
+  /** Удалено записей, которых нет в снимке, — вместе с отметками удаления. */
+  removed: number;
+}>;
+
+/**
+ * Сохраняет снимок города одной транзакцией: добавляет и обновляет площадки из OSM,
+ * сохраняя правки администратора и удаления, и убирает записи, исчезнувшие из OSM.
+ * Площадки, добавленные в приложении, не трогает.
+ */
+export const syncOsmSnapshot = async (
+  database: Pick<Database, "transaction">,
+  input: readonly OsmSiteInput[],
+  city: string,
+): Promise<OsmSyncResult> => {
+  const batch = z.array(osmSiteInputSchema).min(1).parse(input);
+  const cityKey = cityKeySchema.parse(city);
+
+  return database.transaction(async (tx) => {
+    const imported = await upsertOsmSites(tx, batch);
+    const removed = await deleteSitesMissingFromSnapshot(
+      tx,
+      cityKey,
+      batch.map((site) => site.externalId),
+    );
+    return { imported, removed };
+  });
 };
 
 export const buildSitesInBoundingBoxQuery = (input: BboxQuery): SQL => {

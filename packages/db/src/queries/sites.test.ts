@@ -2,6 +2,7 @@ import type { OsmSiteInput } from "@playgrounds/shared";
 import { PgDialect } from "drizzle-orm/pg-core";
 import { describe, expect, it } from "vitest";
 
+import type { Database } from "../connection";
 import {
   buildDeleteSitesMissingQuery,
   buildNearbySitesQuery,
@@ -10,6 +11,7 @@ import {
   buildSitesInBoundingBoxQuery,
   parseBboxSiteRows,
   parseNearbySiteRows,
+  syncOsmSnapshot,
 } from "./sites";
 
 const dialect = new PgDialect();
@@ -90,6 +92,38 @@ describe("buildOsmSitesUpsertQuery", () => {
   it("rejects an empty batch", () => {
     expect(() => buildOsmSitesUpsertQuery([])).toThrow();
   });
+
+  it("keeps the name, point and equipment the admin locked instead of overwriting them", () => {
+    const query = dialect.sqlToQuery(buildOsmSitesUpsertQuery([minskInput])).sql;
+
+    for (const field of ["name", "location", "equipment"]) {
+      expect(query).toContain(
+        `'${field}' = ANY(sites.locked_fields) THEN sites.${field} ELSE EXCLUDED.${field}`,
+      );
+    }
+    // Город и теги администратор не правит — они всегда приходят из снимка.
+    expect(query).toContain("city = EXCLUDED.city");
+    expect(query).toContain("source_tags = EXCLUDED.source_tags");
+    // Импорт не снимает ни отметку удаления, ни сами замки.
+    expect(query).not.toMatch(/\bdeleted_at\b/);
+    expect(query).not.toMatch(/\blocked_fields\s*=/);
+  });
+});
+
+describe("syncOsmSnapshot", () => {
+  const refusingDatabase = {
+    transaction: () => {
+      throw new Error("the transaction must not open on invalid input");
+    },
+  } as unknown as Database;
+
+  it("validates the snapshot and the city before opening a transaction", async () => {
+    await expect(syncOsmSnapshot(refusingDatabase, [], "minsk")).rejects.toThrow();
+    await expect(syncOsmSnapshot(refusingDatabase, [minskInput], "grodno")).rejects.toThrow();
+    await expect(
+      syncOsmSnapshot(refusingDatabase, [{ ...minskInput, city: "grodno" }], "grodno"),
+    ).rejects.toThrow();
+  });
 });
 
 describe("buildDeleteSitesMissingQuery", () => {
@@ -102,6 +136,17 @@ describe("buildDeleteSitesMissingQuery", () => {
     expect(query.sql).toContain("external_id != ALL");
     expect(query.params).toEqual(["minsk", JSON.stringify(["node/1", "way/2"])]);
     expect(query.sql).not.toContain("node/1");
+  });
+
+  it("touches only sites loaded from OSM and takes their photos along", () => {
+    const query = dialect.sqlToQuery(
+      buildDeleteSitesMissingQuery("minsk", ["node/1", "way/2"]),
+    ).sql;
+
+    // Собственные площадки импорт не видит: в его снимке их нет.
+    expect(query).toContain("source = 'osm'");
+    expect(query).toContain("DELETE FROM photos");
+    expect(query).toContain("RETURNING id, photo_id");
   });
 
   it("rejects an empty snapshot: it would delete the whole city", () => {

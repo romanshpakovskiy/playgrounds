@@ -4,18 +4,14 @@ import {
   type CityKey,
   type OsmSiteInput,
 } from "@playgrounds/shared";
-import { deleteSitesMissingFromSnapshot, getDb, upsertOsmSites } from "@playgrounds/db";
+import { getDb, type OsmSyncResult, syncOsmSnapshot } from "@playgrounds/db";
 
 import { fetchOverpass } from "./fetch";
 import { isOutdoorTrainingSite, normalizeOverpassElement } from "./normalize";
 import { buildOverpassQuery } from "./overpass";
 
-export type OsmSaveResult = Readonly<{
-  /** Загружено записей: добавлено и обновлено. */
-  imported: number;
-  /** Удалено записей города, которых нет в снимке. */
-  removed: number;
-}>;
+/** Что осталось в базе после сохранения снимка — числа `syncOsmSnapshot`. */
+export type OsmSaveResult = OsmSyncResult;
 
 export type OsmEtlOptions = {
   city: string;
@@ -28,21 +24,8 @@ export type OsmEtlOptions = {
   ) => Promise<OsmSaveResult>;
 };
 
-const defaultSave = async (
-  inputs: readonly OsmSiteInput[],
-  city: CityKey,
-): Promise<OsmSaveResult> => {
-  const database = getDb();
-  return database.transaction(async (tx) => {
-    const imported = await upsertOsmSites(tx, inputs);
-    const removed = await deleteSitesMissingFromSnapshot(
-      tx,
-      city,
-      inputs.map((site) => site.externalId),
-    );
-    return { imported, removed };
-  });
-};
+const defaultSave: NonNullable<OsmEtlOptions["save"]> = (inputs, city) =>
+  syncOsmSnapshot(getDb(), inputs, city);
 
 export const runOsmEtl = async ({
   city,
