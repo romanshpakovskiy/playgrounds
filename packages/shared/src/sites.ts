@@ -2,17 +2,20 @@ import { z } from "zod";
 
 import { equipmentSchema } from "./equipment";
 import { coordinateSchema } from "./geo";
-import { siteSourceSchema } from "./proposals";
+import { photoIdSchema, siteSourceSchema } from "./proposals";
 
 /** Объект в OpenStreetMap: `node/123`. У собственных площадок его нет. */
 export const osmExternalIdSchema = z
   .string()
   .regex(/^(node|way|relation)\/\d+$/);
 
+/** Идентификатор площадки в адресах API: uuid, другой формат до базы не доходит. */
+export const siteIdSchema = z.uuid();
+
 /** Площадка, как её видит карта и карточка (спецификация 0004). */
 export const siteSummarySchema = z
   .object({
-    id: z.uuid(),
+    id: siteIdSchema,
     externalId: osmExternalIdSchema.nullable(),
     city: z.string().min(1),
     name: z.string().nullable(),
@@ -20,7 +23,7 @@ export const siteSummarySchema = z
     equipment: z.array(equipmentSchema),
     description: z.string().nullable(),
     address: z.string().nullable(),
-    photoId: z.uuid().nullable(),
+    photoId: photoIdSchema.nullable(),
     source: siteSourceSchema,
   })
   .strict();

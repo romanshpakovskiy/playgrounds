@@ -76,9 +76,46 @@ test("nearby API returns sites JSON", async ({ request }) => {
   expect(Array.isArray(body.sites)).toBe(true);
 });
 
+test("site card API returns one site by id; an unknown site and photo are 404", async ({
+  request,
+}) => {
+  const list = await (
+    await request.get("/api/sites/within?west=27&south=53.7&east=28&north=54.2&limit=500")
+  ).json();
+  const site = list.sites[0];
+  // Площадка в области приходит с полями карточки (спецификация 0004).
+  expect(site).toMatchObject({
+    id: expect.stringMatching(/^[0-9a-f-]{36}$/),
+    externalId: expect.stringMatching(/^(node|way|relation)\/\d+$/),
+    source: "osm",
+    description: null,
+    address: null,
+    photoId: null,
+  });
+
+  const card = await request.get(`/api/sites/${site.id}`);
+  expect(card.status()).toBe(200);
+  expect((await card.json()).site).toEqual(site);
+
+  const unknown = "123e4567-e89b-42d3-a456-426614174000";
+  expect((await request.get(`/api/sites/${unknown}`)).status()).toBe(404);
+  // Идентификатор не uuid: до базы запрос не доходит.
+  expect((await request.get("/api/sites/not-an-id")).status()).toBe(400);
+  expect((await request.get(`/api/photos/${unknown}`)).status()).toBe(404);
+  expect((await request.get("/api/photos/not-an-id")).status()).toBe(400);
+});
+
+const unknownId = "123e4567-e89b-42d3-a456-426614174000";
+
 test("site API stays read-only: writes are rejected", async ({ request }) => {
-  // Сервис не записывает ничего от пользователя: у маршрутов есть только GET.
-  for (const path of ["/api/sites", "/api/sites/within", "/api/health"]) {
+  // Сервис не записывает ничего от пользователя: у этих маршрутов есть только GET.
+  for (const path of [
+    "/api/sites",
+    "/api/sites/within",
+    "/api/health",
+    `/api/sites/${unknownId}`,
+    `/api/photos/${unknownId}`,
+  ]) {
     const response = await request.post(path);
     expect(response.status(), path).toBe(405);
   }

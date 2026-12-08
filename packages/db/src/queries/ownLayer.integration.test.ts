@@ -1,4 +1,4 @@
-import type { OsmSiteInput, SiteInput } from "@playgrounds/shared";
+import { SITE_LIMITS, type OsmSiteInput, type SiteInput } from "@playgrounds/shared";
 import { sql } from "drizzle-orm";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 
@@ -11,7 +11,7 @@ import {
   findProposalById,
   listProposals,
 } from "./proposals";
-import { getPhoto } from "./photos";
+import { getPhoto, getPublishedPhoto } from "./photos";
 import { findSiteById, findSitesInBoundingBox, upsertOsmSites } from "./sites";
 import { createOwnSite, deleteSite, updateSite } from "./siteEdits";
 import { createTestDatabase, rawRows } from "./testDatabase";
@@ -104,6 +104,17 @@ describePostgis("Proposals", () => {
     ).rejects.toThrow();
     await expect(createProposal(database, { ...input, location: { lon: 999, lat: 0 } }, null))
       .rejects.toThrow();
+  });
+
+  it("stores no photo when the proposal itself cannot be saved", async () => {
+    const database = testDatabase.getDatabase();
+
+    await expect(
+      createProposal(database, { ...input, name: "x".repeat(SITE_LIMITS.name + 1) }, photo),
+    ).rejects.toThrow();
+
+    expect(await rawRows(database, sql`SELECT id FROM photos`)).toEqual([]);
+    expect(await listProposals(database, "pending")).toEqual([]);
   });
 
   it("approves: creates a site of the user source with the proposal's fields and photo", async () => {
@@ -233,6 +244,23 @@ describePostgis("Site edits", () => {
     ]);
   });
 
+  it("leaves no photo behind when the site cannot be saved", async () => {
+    const database = testDatabase.getDatabase();
+
+    // Фото вставляется первым, а затем запись площадки не проходит проверку —
+    // транзакция откатывает и то и другое.
+    await expect(
+      createOwnSite(
+        database,
+        { ...input, name: "x".repeat(SITE_LIMITS.name + 1) },
+        { city: "minsk", photo },
+      ),
+    ).rejects.toThrow();
+
+    expect(await rawRows(database, sql`SELECT id FROM photos`)).toEqual([]);
+    expect(await findSitesInBoundingBox(database, bbox)).toEqual([]);
+  });
+
   it("changes only the given fields", async () => {
     const database = testDatabase.getDatabase();
     const site = await createOwnSite(database, input, { city: "minsk", photo });
@@ -357,5 +385,42 @@ describePostgis("Site edits", () => {
       status: "approved",
       siteId: null,
     });
+  });
+});
+
+describePostgis("Published photos", () => {
+  beforeEach(async () => {
+    await testDatabase.clear();
+  });
+
+  afterAll(async () => {
+    await testDatabase.close();
+  });
+
+  it("serves the photo of a site on the map and no other photo", async () => {
+    const database = testDatabase.getDatabase();
+    const site = await createOwnSite(database, input, { city: "minsk", photo });
+    const proposal = await createProposal(
+      database,
+      { ...input, name: "Ещё не проверена" },
+      anotherPhoto,
+    );
+    const removed = await createOwnSite(
+      database,
+      { ...input, name: "Удалена с карты" },
+      { city: "minsk", photo: { data: Buffer.from("RIFF-third-webp"), width: 640, height: 480 } },
+    );
+    await deleteSite(database, removed.id);
+
+    expect((await getPublishedPhoto(database, site.photoId ?? ""))?.data).toEqual(
+      photo.data,
+    );
+    // Фото заявки ещё не прошло проверку, фото удалённой площадки с карты снято.
+    expect(await getPublishedPhoto(database, proposal.photoId ?? "")).toBeNull();
+    expect(await getPublishedPhoto(database, removed.photoId ?? "")).toBeNull();
+    expect(
+      await getPublishedPhoto(database, "123e4567-e89b-42d3-a456-426614174000"),
+    ).toBeNull();
+    await expect(getPublishedPhoto(database, "not-a-uuid")).rejects.toThrow();
   });
 });

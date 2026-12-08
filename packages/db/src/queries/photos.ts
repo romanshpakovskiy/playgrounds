@@ -1,4 +1,4 @@
-import { photoSchema, type Photo } from "@playgrounds/shared";
+import { photoIdSchema, photoSchema, type Photo } from "@playgrounds/shared";
 import { sql } from "drizzle-orm";
 import { z } from "zod";
 
@@ -68,6 +68,26 @@ export const getPhoto = async (
     SELECT id, data, width, height, size_bytes AS "sizeBytes"
     FROM photos
     WHERE photos.id = ${z.uuid().parse(id)}
+  `);
+  return storedPhotoRowSchema.array().parse(rows)[0] ?? null;
+};
+
+/**
+ * Фото, которое можно показать всем: оно прикреплено к площадке, видимой на карте.
+ * Фото непроверенной заявки и удалённой площадки публично не отдаётся (правило 11
+ * AGENTS.md: снимки публикуются только после модерации).
+ */
+export const getPublishedPhoto = async (
+  executor: QueryExecutor,
+  id: string,
+): Promise<StoredPhoto | null> => {
+  const rows = await executor.execute(sql`
+    SELECT photos.id, photos.data, photos.width, photos.height,
+      photos.size_bytes AS "sizeBytes"
+    FROM photos
+    JOIN sites ON sites.photo_id = photos.id
+    WHERE photos.id = ${photoIdSchema.parse(id)}
+      AND sites.deleted_at IS NULL
   `);
   return storedPhotoRowSchema.array().parse(rows)[0] ?? null;
 };

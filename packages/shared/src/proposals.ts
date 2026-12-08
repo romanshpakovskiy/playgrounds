@@ -86,10 +86,13 @@ export const proposalSchema = z
   .strict();
 export type Proposal = z.infer<typeof proposalSchema>;
 
+/** Идентификатор фото в адресах API: uuid, другой формат до базы не доходит. */
+export const photoIdSchema = z.uuid();
+
 /** Сохранённое фото: содержимое и размеры (ADR 0006). Формат всегда WebP. */
 export const photoSchema = z
   .object({
-    id: z.uuid(),
+    id: photoIdSchema,
     width: z.number().int().positive(),
     height: z.number().int().positive(),
     sizeBytes: z.number().int().positive(),

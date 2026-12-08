@@ -38,6 +38,24 @@ describe("GET /api/sites/within", () => {
     });
   });
 
+  it("returns the card fields of a site added in the app: no external id, source user", async () => {
+    const finder = vi.fn<(query: BboxQuery) => Promise<SiteSummary[]>>();
+    const own: SiteSummary = {
+      ...summary,
+      id: "323e4567-e89b-42d3-a456-426614174000",
+      externalId: null,
+      description: "Два турника и брусья.",
+      address: "ул. Школьная, 21",
+      photoId: "223e4567-e89b-42d3-a456-426614174000",
+      source: "user",
+    };
+    finder.mockResolvedValue([summary, own]);
+
+    const response = await handleSitesWithinGet(new Request(validUrl), finder);
+
+    expect(await response.json()).toEqual({ sites: [summary, own] });
+  });
+
   it("treats empty equipment as no filter", async () => {
     const finder = vi.fn<(query: BboxQuery) => Promise<SiteSummary[]>>();
     finder.mockResolvedValue([]);
