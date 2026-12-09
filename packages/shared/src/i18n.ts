@@ -144,6 +144,32 @@ export const messages = {
   "admin.home.logout": "Выйти",
   "admin.home.back": "← К карте",
   "admin.logout.done": "Вы вышли из аккаунта",
+  "admin.menu.title": "Меню",
+  "admin.menu.addSite": "Добавить площадку",
+  "admin.menu.moderation": "На модерации",
+  "admin.menu.logoutError": "Не удалось выйти. Попробуйте ещё раз.",
+  "admin.queue.title": "На модерации",
+  "admin.queue.close": "Закрыть список",
+  "admin.queue.count.one": "{count} площадка ждёт решения",
+  "admin.queue.count.few": "{count} площадки ждут решения",
+  "admin.queue.count.many": "{count} площадок ждут решения",
+  "admin.queue.emptyCount": "Очередь пуста",
+  "admin.queue.empty": "Новых заявок нет. Все площадки проверены.",
+  "admin.map.adminChip": "Админ",
+  "admin.map.menu": "Меню",
+  "admin.map.proposalPin": "{name} — на модерации",
+  "admin.review.reject": "Отклонить",
+  "admin.review.approve": "Одобрить",
+  "admin.review.noPhoto": "Пользователь не приложил фото",
+  "admin.review.photoCaption": "Фото от пользователя",
+  "admin.review.photoAlt": "Фото от пользователя",
+  "admin.review.statusChip": "На модерации",
+  "admin.review.source": "Заявка посетителя",
+  "admin.review.approved": "Площадка «{name}» опубликована",
+  "admin.review.rejected": "Заявка «{name}» отклонена",
+  "admin.review.alreadyDecided": "По этой заявке уже есть решение. Список обновлён.",
+  "admin.review.error": "Не удалось сохранить решение. Попробуйте ещё раз.",
+  "admin.review.duplicate": "Рядом уже есть площадка: «{name}» — {meters} м. Возможно, это дубль.",
 } as const;
 
 export type MessageKey = keyof typeof messages;
@@ -163,3 +189,22 @@ export const formatMessage = (key: MessageKey, params: MessageParams): string =>
     const value = params[name];
     return value === undefined ? placeholder : String(value);
   });
+
+/** Форма русского множественного числа: одна, несколько, много. */
+export type PluralForm = "one" | "few" | "many";
+
+/**
+ * Русская форма числа без Intl и зависимостей: 1 площадка, 2 площадки, 5 площадок.
+ * Считает по двум последним цифрам, как в русском языке: 21 — «одна», 11 — «много».
+ */
+export const pluralFormRu = (count: number): PluralForm => {
+  const ones = Math.abs(count) % 10;
+  const hundreds = Math.abs(count) % 100;
+  if (ones === 1 && hundreds !== 11) {
+    return "one";
+  }
+  if (ones >= 2 && ones <= 4 && (hundreds < 12 || hundreds > 14)) {
+    return "few";
+  }
+  return "many";
+};

@@ -1,76 +1,21 @@
 "use client";
 
-import { formatMessage, messages } from "@playgrounds/shared";
-import Link from "next/link";
-import { useRouter } from "next/navigation";
-import { useState } from "react";
-
-import { PullUpBarIcon } from "@/components/icons";
+import dynamic from "next/dynamic";
 
 import styles from "./admin.module.css";
 
+/** Карта админки: тот же MapView в варианте admin (ADR 0009) — без серверного рендера. */
+const MapView = dynamic(() => import("@/components/MapView"), { ssr: false });
+
 /**
- * Минимальное состояние после входа: email и «Выйти». Меню, карту и модерацию
- * добавит TASK-45; выход и проверка сессии остаются здесь.
+ * Оболочка админки после входа (ADR 0009): карта та же, что у гостя, плюс инструменты
+ * админа — меню, очередь модерации и оранжевые метки заявок. Их компонует MapView;
+ * выход и email живут в меню, вход остаётся за серверной проверкой cookie.
  */
 export function AdminHome({ email }: { email: string }) {
-  const router = useRouter();
-  const [isLoggingOut, setIsLoggingOut] = useState(false);
-  const [failed, setFailed] = useState(false);
-
-  const handleLogout = async () => {
-    if (isLoggingOut) {
-      return;
-    }
-    setIsLoggingOut(true);
-    setFailed(false);
-    try {
-      const response = await fetch("/api/admin/session", { method: "DELETE" });
-      // 204 — cookie удалена; 401 значит, что сессии уже нет. Оба случая ведут к форме входа.
-      if (response.ok || response.status === 401) {
-        router.refresh();
-        return;
-      }
-      setFailed(true);
-    } catch {
-      setFailed(true);
-    } finally {
-      setIsLoggingOut(false);
-    }
-  };
-
   return (
-    <section className={styles.card} data-testid="admin-home">
-      <div className={styles.brand}>
-        <span className={styles.brandIcon}>
-          <PullUpBarIcon size={22} />
-        </span>
-        <span>Playgrounds</span>
-      </div>
-
-      <p className={styles.loggedIn} data-testid="admin-home-email">
-        {formatMessage("admin.home.loggedInAs", { email })}
-      </p>
-
-      {failed && (
-        <p role="alert" className={styles.error} data-testid="admin-logout-error">
-          {messages["admin.login.error.unavailable"]}
-        </p>
-      )}
-
-      <button
-        type="button"
-        className={styles.logout}
-        onClick={handleLogout}
-        disabled={isLoggingOut}
-        data-testid="admin-logout"
-      >
-        {messages["admin.home.logout"]}
-      </button>
-
-      <Link className={styles.back} href="/">
-        {messages["admin.home.back"]}
-      </Link>
-    </section>
+    <div className={styles.shell} data-testid="admin-home">
+      <MapView admin={{ email }} />
+    </div>
   );
 }

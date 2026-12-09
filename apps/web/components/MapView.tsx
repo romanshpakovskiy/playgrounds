@@ -1,11 +1,13 @@
 "use client";
 
-import { CITIES, type Equipment, type SiteSummary, messages } from "@playgrounds/shared";
+import { CITIES, formatMessage, type Equipment, type Proposal, type SiteSummary, messages } from "@playgrounds/shared";
 import * as maplibregl from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { useRouter } from "next/navigation";
 
 import { GameLink } from "@/app/game/GameLink";
+import { fetchPendingProposals, type PendingProposalsResult } from "@/app/lib/admin/proposals";
 import {
   PIN_COLORS,
   PIN_IMAGE_IDS,
@@ -17,6 +19,9 @@ import {
 } from "@/app/lib/mapPins";
 import { MAP_FETCH_LIMIT } from "@/app/lib/siteLinks";
 
+import { AdminMenu } from "./admin/AdminMenu";
+import { ModerationQueue, QUEUE_PANEL_WIDTH } from "./admin/ModerationQueue";
+import { ProposalModal, type ProposalDecisionResult } from "./admin/ProposalModal";
 import { EquipmentFilter } from "./EquipmentFilter";
 import { MapControls } from "./MapControls";
 import { CheckIcon, PlusIcon, PullUpBarIcon } from "./icons";
@@ -25,8 +30,23 @@ import { ResponsivePanel, SIDE_PANEL_WIDTH } from "./ResponsivePanel";
 import { SiteCard } from "./SiteCard";
 import { SiteModal } from "./SiteModal";
 import styles from "./MapView.module.css";
+import adminStyles from "./admin/admin.module.css";
 
 const vectorStyleUrl = "https://tiles.openfreemap.org/styles/liberty";
+
+/** Вариант админки: карта та же, плюс email для меню и метки заявок (ADR 0009). */
+export type MapViewAdmin = {
+  email: string;
+};
+
+type MapViewProps = {
+  /**
+   * Необязательный вариант `admin`: та же карта с кластерами, геолокацией и листбоксом,
+   * но верхний ряд — плашка с чипом «Админ» и кнопка «Меню» со счётчиком, а на карте —
+   * оранжевые метки заявок. Гостевая страница «/» не меняется.
+   */
+  admin?: MapViewAdmin;
+};
 
 type FetchState = "idle" | "loading" | "error" | "empty";
 
@@ -79,6 +99,23 @@ const createDraftPinElement = () => {
   return element;
 };
 
+/**
+ * Элемент метки заявки для админа: оранжевая капля, доступное имя — «{название} —
+ * на модерации» (спецификация 0004). DOM-маркер, а не слой GeoJSON: заявок мало,
+ * кластеризация не нужна, зато нужны тестиды, имя и клик (ADR 0009).
+ */
+const createProposalPinElement = (name: string, onOpen: () => void) => {
+  const element = document.createElement("div");
+  element.className = classOf(adminStyles.proposalPin);
+  element.setAttribute("role", "img");
+  element.setAttribute("aria-label", formatMessage("admin.map.proposalPin", { name }));
+  element.dataset.testid = "proposal-pin";
+  // Разметка метки — константа из mapPins, название заявки уходит только в aria-label.
+  element.innerHTML = pinSvg(PIN_COLORS.pending, PIN_SIZE.regular);
+  element.addEventListener("click", onOpen);
+  return element;
+};
+
 /** Плашки состояний — по центру под верхним рядом; отступ задаёт таблица стилей (на телефоне ряд двухстрочный). */
 const statusStyle = {
   position: "absolute" as const,
@@ -121,7 +158,7 @@ const styleErrorStyle = {
   boxShadow: "0 2px 12px rgba(0,0,0,0.15)",
 };
 
-export default function MapView() {
+export default function MapView({ admin }: MapViewProps = {}) {
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
   const markerRef = useRef<maplibregl.Marker | null>(null);
@@ -137,8 +174,11 @@ export default function MapView() {
   const pickingCancelRef = useRef<HTMLButtonElement>(null);
   /** Кнопка «Предложить площадку»: к ней возвращается фокус после закрытия формы. */
   const suggestButtonRef = useRef<HTMLButtonElement>(null);
+  /** Кнопка «Меню»: к ней возвращается фокус из меню и очереди заявок. */
+  const menuButtonRef = useRef<HTMLButtonElement>(null);
   /** Выбор точки идёт сейчас. Обработчик клика карты читает ref: он заведён один раз. */
   const pickingRef = useRef(false);
+  const router = useRouter();
 
   const [sites, setSites] = useState<SiteSummary[]>([]);
   const [equipment, setEquipment] = useState<Equipment[]>([]);
@@ -156,6 +196,11 @@ export default function MapView() {
   const [isMobile, setIsMobile] = useState(false);
   const [fetchState, setFetchState] = useState<FetchState>("idle");
   const [isStyleFailed, setIsStyleFailed] = useState(false);
+  // Админский вариант: очередь заявок, меню и окно выбранной заявки (ADR 0009).
+  const [adminProposals, setAdminProposals] = useState<Proposal[]>([]);
+  const [isMenuOpen, setIsMenuOpen] = useState(false);
+  const [isQueueOpen, setIsQueueOpen] = useState(false);
+  const [selectedProposalId, setSelectedProposalId] = useState<string | null>(null);
 
   useEffect(() => {
     sitesRef.current = sites;
@@ -297,6 +342,59 @@ export default function MapView() {
       void fetchSites();
     }
   }, [equipment, fetchSites]);
+
+  /**
+   * Очередь модерации: читается при заходе в админку и после каждого решения. Ответ
+   * применяется в колбэке промиса — так эффект остаётся подпиской на внешний запрос,
+   * а не синхронной записью состояния. При 401 оболочка обновляет страницу: серверная
+   * проверка cookie вернёт форму входа.
+   */
+  const applyAdminQueue = useCallback(
+    (result: PendingProposalsResult) => {
+      if (result.ok) {
+        setAdminProposals(result.proposals);
+        return;
+      }
+      if (result.kind === "unauthorized") {
+        router.refresh();
+      }
+      // Недоступная база не опустошает очередь: панель остаётся с прежними данными.
+    },
+    [router],
+  );
+
+  const reloadAdminQueue = useCallback(
+    () => fetchPendingProposals().then(applyAdminQueue),
+    [applyAdminQueue],
+  );
+
+  useEffect(() => {
+    if (!admin) {
+      return;
+    }
+    void reloadAdminQueue();
+  }, [admin, reloadAdminQueue]);
+
+  // Метки заявок — DOM-маркеры MapLibre: перерисовываются вслед за очередью (ADR 0009).
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!admin || !map) {
+      return;
+    }
+    const markers = adminProposals.map((proposal) =>
+      new maplibregl.Marker({
+        element: createProposalPinElement(proposal.name, () => setSelectedProposalId(proposal.id)),
+        anchor: "bottom",
+      })
+        .setLngLat([proposal.location.lon, proposal.location.lat])
+        .addTo(map),
+    );
+    return () => {
+      for (const marker of markers) {
+        marker.remove();
+      }
+    };
+  }, [admin, adminProposals]);
 
   // Данные меток обновляются вслед за списком площадок и за выбором.
   useEffect(() => {
@@ -647,9 +745,21 @@ export default function MapView() {
   }, [fetchSites, syncPins, openCard, closeCard]);
 
   const sidePanelOpen = isFiltersOpen && !isMobile;
+  // Очередь модерации занимает левый край на широком экране: ряд и подпись уступают ей.
+  const adminQueueOpen = admin !== undefined && isQueueOpen && !isMobile;
+  const leftPanelInset = adminQueueOpen
+    ? QUEUE_PANEL_WIDTH + CARD_GAP
+    : sidePanelOpen
+      ? SIDE_PANEL_WIDTH + CARD_GAP
+      : null;
   const selectedSite = sites.find((site) => site.id === selectedSiteId) ?? null;
   // Пока открыта форма (и идёт выбор точки), карточка скрыта — как и при открытом окне «Подробнее».
   const isCardShown = selectedSite !== null && isCardOpen && !isDetailsOpen && !isFormOpen;
+  // Окно заявки открыто только для заявки, которая ещё в очереди: решённая исчезает сама.
+  const selectedProposal =
+    admin === undefined
+      ? null
+      : adminProposals.find((proposal) => proposal.id === selectedProposalId) ?? null;
 
   const closeForm = () => {
     setIsPicking(false);
@@ -661,6 +771,27 @@ export default function MapView() {
     setIsFormOpen(false);
     setDraftPoint(null);
     showNotice(messages["form.done"]);
+  };
+
+  /** Закрыть меню: фокус возвращается кнопке «Меню». */
+  const closeMenu = () => {
+    setIsMenuOpen(false);
+    menuButtonRef.current?.focus();
+  };
+
+  /** Решение по заявке принято: окно закрывается, очередь и карта перечитываются. */
+  const handleProposalDecided = ({ decision, name }: ProposalDecisionResult) => {
+    setSelectedProposalId(null);
+    showNotice(
+      decision === "approve"
+        ? formatMessage("admin.review.approved", { name })
+        : formatMessage("admin.review.rejected", { name }),
+    );
+    void reloadAdminQueue();
+    // Одобрение публикует площадку: карта перечитывает список, метки и кластеры.
+    if (decision === "approve") {
+      void fetchSites();
+    }
   };
 
   return (
@@ -676,17 +807,17 @@ export default function MapView() {
       <h1 className={styles.srOnly}>{messages["map.title"]}</h1>
 
       {/*
-        Плашка, кнопка «Предложить площадку» и ссылка на игру — одним рядом поверх карты.
-        Пустоты ряда карту не
-        перекрывают: она остаётся перетаскиваемой вплоть до краёв плашек. Когда на широком
-        экране слева открыта панель фильтров, ряд отступает вправо — иначе панель его накрывает.
+        Плашка, кнопка верхнего ряда и ссылка на игру — одним рядом поверх карты.
+        Пустоты ряда карту не перекрывают: она остаётся перетаскиваемой вплоть до краёв
+        плашек. Когда на широком экране слева открыта панель (фильтры или очередь
+        модерации), ряд отступает вправо — иначе панель его накрывает.
       */}
       <div
         className={styles.topRow}
         style={
-          sidePanelOpen
-            ? { left: `${SIDE_PANEL_WIDTH + CARD_GAP}px`, right: "3.5rem" }
-            : undefined
+          leftPanelInset === null
+            ? undefined
+            : { left: `${leftPanelInset}px`, right: "3.5rem" }
         }
       >
         <div className={styles.brand} data-testid="map-brand">
@@ -694,17 +825,38 @@ export default function MapView() {
             <PullUpBarIcon />
           </span>
           <span>{messages["app.title"]}</span>
+          {/* В админке рядом с плашкой — чип роли (спецификация 0004). */}
+          {admin && (
+            <span className={adminStyles.roleChip} data-testid="admin-chip">
+              {messages["admin.map.adminChip"]}
+            </span>
+          )}
         </div>
-        <button
-          ref={suggestButtonRef}
-          type="button"
-          className={`${styles.primaryButton} ${styles.suggestButton}`}
-          onClick={() => setIsFormOpen(true)}
-          data-testid="suggest-site"
-        >
-          <PlusIcon />
-          {messages["form.suggest"]}
-        </button>
+        {admin ? (
+          <button
+            ref={menuButtonRef}
+            type="button"
+            className={adminStyles.menuButton}
+            onClick={() => setIsMenuOpen(!isMenuOpen)}
+            data-testid="admin-menu-button"
+          >
+            {messages["admin.map.menu"]}
+            <span className={adminStyles.pendingChip} data-testid="admin-counter">
+              {adminProposals.length}
+            </span>
+          </button>
+        ) : (
+          <button
+            ref={suggestButtonRef}
+            type="button"
+            className={`${styles.primaryButton} ${styles.suggestButton}`}
+            onClick={() => setIsFormOpen(true)}
+            data-testid="suggest-site"
+          >
+            <PlusIcon />
+            {messages["form.suggest"]}
+          </button>
+        )}
         <GameLink compact />
       </div>
 
@@ -819,13 +971,13 @@ export default function MapView() {
       <div
         className={styles.dock}
         style={
-          sidePanelOpen
-            ? {
-                left: `${SIDE_PANEL_WIDTH + CARD_GAP}px`,
+          leftPanelInset === null
+            ? undefined
+            : {
+                left: `${leftPanelInset}px`,
                 // Правый край — до кнопок управления (44 px у правого края).
                 paddingRight: "4.25rem",
               }
-            : undefined
         }
       >
         {isCardShown && (
@@ -881,6 +1033,41 @@ export default function MapView() {
           <CheckIcon />
           <span>{notice}</span>
         </div>
+      )}
+
+      {/*
+        Админские панели (ADR 0009): меню и очередь слева, окно заявки поверх.
+        Компоненты те же для гостя не рендерятся вовсе — «/» своего поведения не меняет.
+      */}
+      {admin && isMenuOpen && (
+        <AdminMenu
+          email={admin.email}
+          pendingCount={adminProposals.length}
+          onClose={closeMenu}
+          onOpenModeration={() => {
+            closeMenu();
+            setIsQueueOpen(true);
+          }}
+        />
+      )}
+
+      {admin && isQueueOpen && (
+        <ModerationQueue
+          proposals={adminProposals}
+          selectedId={selectedProposalId}
+          onSelect={setSelectedProposalId}
+          onClose={() => setIsQueueOpen(false)}
+          returnFocusTo={menuButtonRef}
+        />
+      )}
+
+      {admin && selectedProposal && (
+        <ProposalModal
+          proposal={selectedProposal}
+          onDecided={handleProposalDecided}
+          onQueueStale={() => void reloadAdminQueue()}
+          onClose={() => setSelectedProposalId(null)}
+        />
       )}
 
       {isFormOpen && (

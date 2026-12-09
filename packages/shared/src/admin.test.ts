@@ -4,9 +4,15 @@ import {
   ADMIN_LOGIN_LIMIT,
   adminAuthErrorSchema,
   adminLoginSchema,
+  adminModerationErrorSchema,
+  adminProposalDecisionSchema,
+  adminProposalsQuerySchema,
+  adminProposalsResponseSchema,
+  adminProposalDecisionResponseSchema,
+  adminQueueCount,
   adminSessionSchema,
 } from "./admin";
-import { formatMessage, messages } from "./i18n";
+import { formatMessage, messages, pluralFormRu } from "./i18n";
 
 describe("adminLoginSchema", () => {
   it("accepts an email and a password and trims the email", () => {
@@ -78,6 +84,218 @@ describe("adminAuthErrorSchema", () => {
 describe("ADMIN_LOGIN_LIMIT", () => {
   it("allows five failures in a fifteen minute window", () => {
     expect(ADMIN_LOGIN_LIMIT).toEqual({ maxAttempts: 5, windowMs: 15 * 60 * 1000 });
+  });
+});
+
+describe("adminProposalsQuerySchema", () => {
+  it("reads the moderation queue of pending proposals by default", () => {
+    expect(adminProposalsQuerySchema.parse({ status: undefined })).toEqual({ status: "pending" });
+    expect(adminProposalsQuerySchema.parse({})).toEqual({ status: "pending" });
+    expect(adminProposalsQuerySchema.parse({ status: "pending" })).toEqual({ status: "pending" });
+    expect(adminProposalsQuerySchema.parse({ status: "approved" })).toEqual({ status: "approved" });
+  });
+
+  it("rejects an unknown status and foreign fields", () => {
+    expect(() => adminProposalsQuerySchema.parse({ status: "done" })).toThrow();
+    expect(() => adminProposalsQuerySchema.parse({ status: "pending", limit: 10 })).toThrow();
+    expect(() => adminProposalsQuerySchema.parse(null)).toThrow();
+  });
+});
+
+describe("adminProposalsResponseSchema", () => {
+  it("describes the queue: proposals with every field of the shared schema", () => {
+    const proposal = {
+      id: "123e4567-e89b-42d3-a456-426614174000",
+      name: "Турники у школы",
+      description: null,
+      address: "ул. Школьная, 21",
+      location: { lon: 27.57, lat: 53.905 },
+      equipment: ["pull_up_bar"],
+      photoId: null,
+      status: "pending",
+      createdAt: "2026-12-09T12:00:00.000Z",
+      decidedAt: null,
+      siteId: null,
+    };
+
+    expect(adminProposalsResponseSchema.parse({ proposals: [proposal] })).toEqual({
+      proposals: [{ ...proposal, createdAt: new Date("2026-12-09T12:00:00.000Z") }],
+    });
+    expect(() =>
+      adminProposalsResponseSchema.parse({ proposals: [{ ...proposal, status: "done" }] }),
+    ).toThrow();
+    // Ответ строгий: постороннее поле — не наш контракт.
+    expect(() => adminProposalsResponseSchema.parse({ proposals: [], total: 0 })).toThrow();
+  });
+});
+
+describe("adminProposalDecisionSchema", () => {
+  it("accepts exactly one of the two decisions", () => {
+    expect(adminProposalDecisionSchema.parse({ decision: "approve" })).toEqual({
+      decision: "approve",
+    });
+    expect(adminProposalDecisionSchema.parse({ decision: "reject" })).toEqual({
+      decision: "reject",
+    });
+  });
+
+  it("rejects any other body", () => {
+    for (const body of [
+      { decision: "delete" },
+      { decision: "approve", reason: "дубль" },
+      { decision: "" },
+      {},
+      null,
+    ]) {
+      expect(() => adminProposalDecisionSchema.parse(body), JSON.stringify(body)).toThrow();
+    }
+  });
+});
+
+describe("adminProposalDecisionResponseSchema", () => {
+  it("returns the proposal after the decision", () => {
+    const proposal = {
+      id: "123e4567-e89b-42d3-a456-426614174000",
+      name: "Турники у школы",
+      description: null,
+      address: null,
+      location: { lon: 27.57, lat: 53.905 },
+      equipment: [],
+      photoId: null,
+      status: "approved",
+      createdAt: "2026-12-09T12:00:00.000Z",
+      decidedAt: "2026-12-09T12:01:00.000Z",
+      siteId: "223e4567-e89b-42d3-a456-426614174000",
+    };
+
+    expect(adminProposalDecisionResponseSchema.parse({ proposal })).toEqual({
+      proposal: {
+        ...proposal,
+        createdAt: new Date("2026-12-09T12:00:00.000Z"),
+        decidedAt: new Date("2026-12-09T12:01:00.000Z"),
+      },
+    });
+    expect(() => adminProposalDecisionResponseSchema.parse({ proposal: null })).toThrow();
+  });
+});
+
+describe("adminModerationErrorSchema", () => {
+  it("lists every error code of the moderation API", () => {
+    for (const code of [
+      "unauthorized",
+      "forbidden_origin",
+      "invalid_request",
+      "proposal_not_found",
+      "proposal_already_decided",
+      "database_unavailable",
+    ] as const) {
+      expect(adminModerationErrorSchema.parse(code)).toBe(code);
+    }
+    expect(() => adminModerationErrorSchema.parse("invalid_credentials")).toThrow();
+  });
+});
+
+describe("pluralFormRu", () => {
+  it("tells the Russian plural forms apart", () => {
+    const expected: [number, "one" | "few" | "many"][] = [
+      [0, "many"],
+      [1, "one"],
+      [2, "few"],
+      [3, "few"],
+      [4, "few"],
+      [5, "many"],
+      [11, "many"],
+      [12, "many"],
+      [14, "many"],
+      [21, "one"],
+      [22, "few"],
+      [101, "one"],
+      [111, "many"],
+      [112, "many"],
+    ];
+    for (const [count, form] of expected) {
+      expect(pluralFormRu(count), String(count)).toBe(form);
+    }
+  });
+});
+
+describe("adminQueueCount", () => {
+  it("writes the queue subheader of the specification in every Russian form", () => {
+    expect(adminQueueCount(1)).toBe("1 площадка ждёт решения");
+    expect(adminQueueCount(2)).toBe("2 площадки ждут решения");
+    expect(adminQueueCount(5)).toBe("5 площадок ждут решения");
+    expect(adminQueueCount(21)).toBe("21 площадка ждёт решения");
+  });
+});
+
+describe("admin moderation i18n", () => {
+  it("provides every user-facing string of the moderation UI", () => {
+    for (const key of [
+      "admin.menu.title",
+      "admin.menu.addSite",
+      "admin.menu.moderation",
+      "admin.menu.logoutError",
+      "admin.queue.title",
+      "admin.queue.close",
+      "admin.queue.count.one",
+      "admin.queue.count.few",
+      "admin.queue.count.many",
+      "admin.queue.emptyCount",
+      "admin.queue.empty",
+      "admin.map.adminChip",
+      "admin.map.menu",
+      "admin.map.proposalPin",
+      "admin.review.reject",
+      "admin.review.approve",
+      "admin.review.noPhoto",
+      "admin.review.photoCaption",
+      "admin.review.photoAlt",
+      "admin.review.statusChip",
+      "admin.review.source",
+      "admin.review.approved",
+      "admin.review.rejected",
+      "admin.review.alreadyDecided",
+      "admin.review.error",
+      "admin.review.duplicate",
+    ] as const) {
+      expect(messages[key].length, key).toBeGreaterThan(0);
+    }
+  });
+
+  it("writes the moderation texts in Russian exactly as the specification does", () => {
+    expect(messages["admin.queue.title"]).toBe("На модерации");
+    expect(messages["admin.queue.close"]).toBe("Закрыть список");
+    expect(messages["admin.queue.emptyCount"]).toBe("Очередь пуста");
+    expect(messages["admin.queue.empty"]).toBe("Новых заявок нет. Все площадки проверены.");
+    expect(messages["admin.map.adminChip"]).toBe("Админ");
+    expect(messages["admin.review.reject"]).toBe("Отклонить");
+    expect(messages["admin.review.approve"]).toBe("Одобрить");
+    expect(messages["admin.review.noPhoto"]).toBe("Пользователь не приложил фото");
+    expect(messages["admin.review.photoCaption"]).toBe("Фото от пользователя");
+    expect(messages["admin.review.statusChip"]).toBe("На модерации");
+    expect(messages["admin.review.source"]).toBe("Заявка посетителя");
+  });
+
+  it("keeps the messages with parameters substitutable", () => {
+    expect(formatMessage("admin.map.proposalPin", { name: "Турники у школы" })).toBe(
+      "Турники у школы — на модерации",
+    );
+    expect(formatMessage("admin.review.approved", { name: "Турники у школы" })).toBe(
+      "Площадка «Турники у школы» опубликована",
+    );
+    expect(formatMessage("admin.review.rejected", { name: "Турники у школы" })).toBe(
+      "Заявка «Турники у школы» отклонена",
+    );
+    expect(formatMessage("admin.review.duplicate", { name: "Школа", meters: 32 })).toBe(
+      "Рядом уже есть площадка: «Школа» — 32 м. Возможно, это дубль.",
+    );
+    for (const key of [
+      "admin.queue.count.one",
+      "admin.queue.count.few",
+      "admin.queue.count.many",
+    ] as const) {
+      expect(formatMessage(key, { count: 7 }), key).not.toContain("{count}");
+    }
   });
 });
 

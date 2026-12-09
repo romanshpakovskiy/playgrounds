@@ -1,10 +1,10 @@
 ---
 id: TASK-43
 title: R1.7 Защита от спама и подсказка о дубле
-status: In Review
+status: Done
 assignee: []
 created_date: '2026-12-06T13:04:00Z'
-updated_date: '2026-12-08T23:48:00Z'
+updated_date: '2026-12-09T00:02:00Z'
 labels:
   - api
   - web

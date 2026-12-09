@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { messages, type MessageKey } from "./i18n";
-import { PROPOSAL_RULES, proposalFieldReasonSchema } from "./proposals";
+import { PROPOSAL_RULES, proposalFieldReasonSchema, proposalIdSchema } from "./proposals";
 
 describe("PROPOSAL_RULES", () => {
   it("keeps the numbers of the specification in one place", () => {
@@ -13,6 +13,17 @@ describe("PROPOSAL_RULES", () => {
       honeypotField: "website",
       elapsedField: "elapsedMs",
     });
+  });
+});
+
+describe("proposalIdSchema", () => {
+  it("accepts a uuid and refuses everything else", () => {
+    expect(proposalIdSchema.parse("123e4567-e89b-42d3-a456-426614174000")).toBe(
+      "123e4567-e89b-42d3-a456-426614174000",
+    );
+    for (const id of ["node/1", "", "123e4567-e89b-42d3-a456-42661417400"]) {
+      expect(proposalIdSchema.safeParse(id).success, id).toBe(false);
+    }
   });
 });
 

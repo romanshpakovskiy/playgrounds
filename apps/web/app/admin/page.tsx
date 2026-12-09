@@ -17,8 +17,8 @@ export const metadata: Metadata = {
 };
 
 /**
- * `/admin`: форма входа без сессии и минимальное состояние после входа.
- * Cookie проверяется на сервере; клиент не решает, пускать ли в админку.
+ * `/admin`: без сессии — форма входа поверх карты, с сессией — оболочка админской
+ * карты (ADR 0009). Cookie проверяется на сервере; клиент не решает, пускать ли в админку.
  */
 export default async function AdminPage() {
   const credentials = readAdminCredentials();
@@ -32,8 +32,14 @@ export default async function AdminPage() {
       : null;
 
   return (
-    <main className={styles.page}>
-      {email !== null ? <AdminHome email={email} /> : <AdminLogin />}
-    </main>
+    <>
+      {email !== null ? (
+        <AdminHome email={email} />
+      ) : (
+        <main className={styles.page}>
+          <AdminLogin />
+        </main>
+      )}
+    </>
   );
 }

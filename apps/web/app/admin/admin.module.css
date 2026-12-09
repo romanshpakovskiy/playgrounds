@@ -1,7 +1,15 @@
 /*
  * Вход администратора: карточка 400 px поверх затемнённого фона. Токены — из globals.css
- * и спецификации 0004; карта и меню админки появятся в TASK-45.
+ * и спецификации 0004; карта и меню админки — в оболочке после входа (TASK-45, ADR 0009).
  */
+.shell {
+  position: relative;
+  width: 100vw;
+  height: 100vh;
+  height: 100dvh;
+  overflow: hidden;
+}
+
 .page {
   box-sizing: border-box;
   display: flex;

@@ -106,3 +106,68 @@ export const removePendingProposalForCheck = async (id: string): Promise<boolean
     return rows.length === 1;
   });
 };
+
+/** Строка удалённой решённой заявки: площадка, созданная при одобрении, и фото. */
+const removedDecidedSchema = z
+  .array(
+    z
+      .object({
+        photo_id: z.uuid().nullable(),
+        site_id: z.uuid().nullable(),
+      })
+      .strict(),
+  )
+  .refine((rows) => rows.length <= 1, "at most one proposal is removed");
+
+/**
+ * Для сквозных тестов: убирает заявку после одобрения — площадку, которую она создала,
+ * её фото и саму заявку. Заявка удаляется первой: её `photo_id` указывает на то же фото,
+ * что и у площадки, поэтому раньше неё фото убрать нельзя (внешний ключ).
+ * Заявку другого статуса не трогает и возвращает false.
+ */
+export const removeApprovedProposalForCheck = async (id: string): Promise<boolean> => {
+  const proposalId = z.uuid().parse(id);
+  return getDb().transaction(async (tx) => {
+    const rows = removedDecidedSchema.parse(
+      (await tx.execute(sql`
+        DELETE FROM site_proposals
+        WHERE site_proposals.id = ${proposalId} AND site_proposals.status = 'approved'
+        RETURNING site_proposals.photo_id AS photo_id, site_proposals.site_id AS site_id
+      `)) as unknown,
+    );
+    const row = rows[0];
+    if (!row) {
+      return false;
+    }
+    if (row.site_id) {
+      await tx.execute(sql`DELETE FROM sites WHERE sites.id = ${row.site_id}`);
+    }
+    if (row.photo_id) {
+      await tx.execute(sql`DELETE FROM photos WHERE photos.id = ${row.photo_id}`);
+    }
+    return true;
+  });
+};
+
+/**
+ * Для сквозных тестов: убирает заявку после отклонения — саму запись и фото, если
+ * оно по какой-то причине осталось (отклонение удаляет фото само). Заявку другого
+ * статуса не трогает и возвращает false.
+ */
+export const removeRejectedProposalForCheck = async (id: string): Promise<boolean> => {
+  const proposalId = z.uuid().parse(id);
+  return getDb().transaction(async (tx) => {
+    const rows = removedPhotoSchema.parse(
+      (await tx.execute(sql`
+        DELETE FROM site_proposals
+        WHERE site_proposals.id = ${proposalId} AND site_proposals.status = 'rejected'
+        RETURNING site_proposals.photo_id AS photo_id
+      `)) as unknown,
+    );
+    const photoId = rows[0]?.photo_id;
+    if (photoId) {
+      await tx.execute(sql`DELETE FROM photos WHERE photos.id = ${photoId}`);
+    }
+    return rows.length === 1;
+  });
+};
