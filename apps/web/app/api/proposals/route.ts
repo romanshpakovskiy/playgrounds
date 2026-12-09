@@ -1,12 +1,9 @@
 import { createProposal, getDb } from "@playgrounds/db";
 import type { PhotoContent } from "@playgrounds/db";
-import { PhotoError, processPhoto, type ProcessedPhoto } from "@playgrounds/images";
+import { processPhoto } from "@playgrounds/images";
 import {
   isWithinPilotCity,
   PROPOSAL_RULES,
-  SITE_LIMITS,
-  siteInputSchema,
-  toProposalFieldErrors,
   type ProposalFieldError,
   type SiteInput,
 } from "@playgrounds/shared";
@@ -17,37 +14,22 @@ import {
   type ProposalRateLimiter,
   type ProposalRateLimitResult,
 } from "../../../lib/proposals/rateLimit";
+import {
+  MAX_SITE_FORM_BYTES,
+  notASiteForm,
+  outsidePilotCity,
+  parseSiteInput,
+  readSitePhoto,
+  siteFormTooLarge,
+  type PhotoProcessor,
+} from "../../../lib/siteForm";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
 
-/**
- * Больше этого объёма запрос не читается: в форме нет ничего крупнее фото. Само ограничение
- * в 8 МБ пакет изображений проверяет по байтам уже после чтения.
- */
-const MAX_REQUEST_BYTES = SITE_LIMITS.photoBytes + 64 * 1024;
-
 const JSON_HEADERS = { "Content-Type": "application/json" };
 
-const TOO_LARGE: ProposalFieldError = {
-  field: "photo",
-  reason: "photo_too_large",
-  message: `The photo must be under ${SITE_LIMITS.photoBytes} bytes.`,
-};
-
-const NOT_A_FORM: ProposalFieldError = {
-  field: "form",
-  reason: "invalid",
-  message: "The body must be a multipart form.",
-};
-
-const OUTSIDE_CITY: ProposalFieldError = {
-  field: "location",
-  reason: "outside_city",
-  message: "The point is outside the pilot city.",
-};
-
-export type PhotoProcessor = (bytes: Uint8Array) => Promise<ProcessedPhoto>;
+export type { PhotoProcessor };
 export type ProposalSaver = (
   input: SiteInput,
   photo: PhotoContent | null,
@@ -75,31 +57,6 @@ const reject = (errors: ProposalFieldError[]): Response =>
     status: 400,
     headers: JSON_HEADERS,
   });
-
-type ParsedData =
-  | { ok: true; input: SiteInput }
-  | { ok: false; errors: ProposalFieldError[] };
-
-/** Поле `data` — JSON с полями формы; всё проверяется схемой из общего пакета. */
-const parseData = (value: FormDataEntryValue | null): ParsedData => {
-  const notForm: ParsedData = { ok: false, errors: [NOT_A_FORM] };
-  if (typeof value !== "string") {
-    return notForm;
-  }
-
-  let json: unknown;
-  try {
-    json = JSON.parse(value);
-  } catch {
-    return notForm;
-  }
-
-  const result = siteInputSchema.safeParse(json);
-  if (!result.success) {
-    return { ok: false, errors: toProposalFieldErrors(result.error) };
-  }
-  return { ok: true, input: result.data };
-};
 
 /**
  * Простые скрипты выдают себя ловушкой или скоростью (ADR 0008): скрытое поле `website`
@@ -138,18 +95,18 @@ export async function handleProposalPost(
 ): Promise<Response> {
   // Проверка по объявленному объёму: слишком большой запрос не читается вовсе.
   const declaredLength = Number(request.headers.get("content-length") ?? Number.NaN);
-  if (declaredLength > MAX_REQUEST_BYTES) {
-    return reject([TOO_LARGE]);
+  if (declaredLength > MAX_SITE_FORM_BYTES) {
+    return reject([siteFormTooLarge]);
   }
 
   let form: FormData;
   try {
     form = await request.formData();
   } catch {
-    return reject([NOT_A_FORM]);
+    return reject([notASiteForm]);
   }
 
-  const data = parseData(form.get("data"));
+  const data = parseSiteInput(form.get("data"));
   if (!data.ok) {
     return reject(data.errors);
   }
@@ -161,7 +118,7 @@ export async function handleProposalPost(
   }
 
   if (!isWithinPilotCity(data.input.location)) {
-    return reject([OUTSIDE_CITY]);
+    return reject([outsidePilotCity]);
   }
 
   const limit = await deps.limiter(request);
@@ -173,30 +130,16 @@ export async function handleProposalPost(
     return limitResponse(limit);
   }
 
-  let photo: PhotoContent | null = null;
-  const entry = form.get("photo");
-  if (entry !== null) {
-    // Поле с именем файла вместо самого файла — не изображение.
-    if (typeof entry === "string") {
-      return reject([{ field: "photo", reason: "photo_type", message: "The photo must be an uploaded file." }]);
+  const photoResult = await readSitePhoto(form, deps.processor);
+  if (!photoResult.ok) {
+    if (photoResult.failure.kind === "field") {
+      return reject([photoResult.failure.error]);
     }
-    if (entry.size > SITE_LIMITS.photoBytes) {
-      return reject([TOO_LARGE]);
-    }
-    try {
-      const processed = await deps.processor(new Uint8Array(await entry.arrayBuffer()));
-      photo = { data: processed.data, width: processed.width, height: processed.height };
-    } catch (error) {
-      if (error instanceof PhotoError) {
-        return reject([{ field: "photo", reason: error.code, message: error.message }]);
-      }
-      // В тексте ошибки может быть путь на сервере — наружу отдаём только код.
-      return Response.json({ error: "internal_error" }, { status: 500, headers: JSON_HEADERS });
-    }
+    return Response.json({ error: "internal_error" }, { status: 500, headers: JSON_HEADERS });
   }
 
   try {
-    const { id } = await deps.saver(data.input, photo);
+    const { id } = await deps.saver(data.input, photoResult.photo);
     return Response.json({ id }, { status: 201, headers: JSON_HEADERS });
   } catch {
     // В тексте ошибки может быть адрес базы — наружу отдаём только код.

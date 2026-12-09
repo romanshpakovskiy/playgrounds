@@ -25,7 +25,7 @@ import { ProposalModal, type ProposalDecisionResult } from "./admin/ProposalModa
 import { EquipmentFilter } from "./EquipmentFilter";
 import { MapControls } from "./MapControls";
 import { CheckIcon, PlusIcon, PullUpBarIcon } from "./icons";
-import { ProposalForm } from "./ProposalForm";
+import { ProposalForm, type ProposalFormMode } from "./ProposalForm";
 import { ResponsivePanel, SIDE_PANEL_WIDTH } from "./ResponsivePanel";
 import { SiteCard } from "./SiteCard";
 import { SiteModal } from "./SiteModal";
@@ -187,6 +187,8 @@ export default function MapView({ admin }: MapViewProps = {}) {
   const [isCardOpen, setIsCardOpen] = useState(false);
   const [isDetailsOpen, setIsDetailsOpen] = useState(false);
   const [isFormOpen, setIsFormOpen] = useState(false);
+  // Режим общей формы: гость предлагает площадку, админ добавляет её сразу (ADR 0010 §3).
+  const [formMode, setFormMode] = useState<ProposalFormMode>("guest");
   const [isPicking, setIsPicking] = useState(false);
   const [draftPoint, setDraftPoint] = useState<Coordinates | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -770,6 +772,12 @@ export default function MapView({ admin }: MapViewProps = {}) {
   const handleSubmitted = () => {
     setIsFormOpen(false);
     setDraftPoint(null);
+    if (formMode === "adminAdd") {
+      // Площадка уже опубликована: карта перечитывает список, метки и кластеры.
+      showNotice(messages["admin.sites.done"]);
+      void fetchSites();
+      return;
+    }
     showNotice(messages["form.done"]);
   };
 
@@ -850,7 +858,10 @@ export default function MapView({ admin }: MapViewProps = {}) {
             ref={suggestButtonRef}
             type="button"
             className={`${styles.primaryButton} ${styles.suggestButton}`}
-            onClick={() => setIsFormOpen(true)}
+            onClick={() => {
+              setFormMode("guest");
+              setIsFormOpen(true);
+            }}
             data-testid="suggest-site"
           >
             <PlusIcon />
@@ -1044,6 +1055,13 @@ export default function MapView({ admin }: MapViewProps = {}) {
           email={admin.email}
           pendingCount={adminProposals.length}
           onClose={closeMenu}
+          onAddSite={() => {
+            closeMenu();
+            // Форма — модальное окно: очередь модерации ей не нужна под рукой.
+            setIsQueueOpen(false);
+            setFormMode("adminAdd");
+            setIsFormOpen(true);
+          }}
           onOpenModeration={() => {
             closeMenu();
             setIsQueueOpen(true);
@@ -1072,12 +1090,13 @@ export default function MapView({ admin }: MapViewProps = {}) {
 
       {isFormOpen && (
         <ProposalForm
+          mode={formMode}
           isPicking={isPicking}
           point={draftPoint}
           onPickPoint={() => setIsPicking(true)}
           onSubmitted={handleSubmitted}
           onClose={closeForm}
-          returnFocusTo={suggestButtonRef}
+          returnFocusTo={formMode === "adminAdd" ? menuButtonRef : suggestButtonRef}
         />
       )}
     </div>
