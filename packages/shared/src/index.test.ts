@@ -503,6 +503,9 @@ describe("form i18n", () => {
       "form.pointLabel",
       "form.equipment",
       "form.requiredHint",
+      "form.legalNote",
+      "form.legalTerms",
+      "form.legalPrivacy",
       "form.pick.hint",
       "form.pick.cancel",
       "form.pick.draftPin",
@@ -534,6 +537,10 @@ describe("form i18n", () => {
     expect(messages["form.pick.hint"]).toBe("Нажмите на карту, чтобы поставить точку");
     expect(messages["form.pick.cancel"]).toBe("Отмена");
     expect(messages["form.pointAsAddress"]).toBe("Точка на карте");
+    // Строка согласия собирается из трёх частей: текст и две ссылки на документы.
+    expect(`${messages["form.legalNote"]} ${messages["form.legalTerms"]} и ${messages["form.legalPrivacy"]}.`).toBe(
+      "Отправляя заявку, вы соглашаетесь с условиями использования и политикой конфиденциальности.",
+    );
   });
 });
 

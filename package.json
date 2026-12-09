@@ -15,6 +15,7 @@
     "db:generate": "drizzle-kit generate --config packages/db/drizzle.config.ts",
     "db:migrate": "drizzle-kit migrate --config packages/db/drizzle.config.ts",
     "db:seed": "tsx packages/db/src/seed.ts",
+    "cleanup:proposals": "tsx packages/db/src/cleanupProposals.ts",
     "dev": "pnpm --filter @playgrounds/web dev",
     "etl:osm": "tsx packages/etl/src/cli.ts",
     "lint": "eslint .",
