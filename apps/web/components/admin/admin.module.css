@@ -1,0 +1,508 @@
+/*
+ * Элементы админки поверх карты (спецификация 0004, ADR 0009): меню 260 px,
+ * очередь 320 px, окно заявки 480 px и метки заявок. Токены — те же, что у карты;
+ * цвет ожидания — #D97706, текст #8A4B00, фон #FDEBC8.
+ */
+
+/* Чипы «Админ» и «На модерации»: цвет ожидания из спецификации. */
+.pendingChip {
+  display: inline-flex;
+  align-items: center;
+  box-sizing: border-box;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 10px;
+  background: light-dark(#fdebc8, color-mix(in srgb, #d97706 30%, Canvas));
+  color: light-dark(#8a4b00, #ffd9a8);
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1;
+}
+
+/* Чип «Админ» в плашке — нейтральный: он про роль, а не про очередь. */
+.roleChip {
+  display: inline-flex;
+  align-items: center;
+  height: 22px;
+  padding: 0 8px;
+  border: 1px solid light-dark(#cdd0d6, color-mix(in srgb, CanvasText 36%, Canvas));
+  border-radius: 11px;
+  color: var(--map-text-secondary);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+/* Кнопка «Меню» со счётчиком: та же высота ряда, фон карты. */
+.menuButton {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  align-self: center;
+  flex: none;
+  height: 44px;
+  padding: 0 14px;
+  border: none;
+  border-radius: 12px;
+  background: var(--map-surface);
+  box-shadow: var(--map-shadow-control);
+  color: var(--map-text);
+  cursor: pointer;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  pointer-events: auto;
+}
+
+.menuButton:focus-visible {
+  outline: 2px solid var(--accent-color);
+  outline-offset: 2px;
+}
+
+@media (hover: hover) {
+  .menuButton:hover {
+    background: color-mix(in srgb, var(--map-text) 6%, var(--map-surface));
+  }
+}
+
+/* Меню: 260 px под плашкой слева. */
+.menu {
+  position: absolute;
+  top: 4.25rem;
+  left: 1rem;
+  z-index: 30;
+  box-sizing: border-box;
+  width: min(260px, calc(100vw - 32px));
+  padding: 8px;
+  border-radius: 14px;
+  background: var(--map-surface);
+  box-shadow: var(--map-shadow-card);
+  color: var(--map-text);
+  animation: rise 0.18s ease-out;
+}
+
+.menuItem {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 44px;
+  padding: 6px 12px;
+  border: none;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--map-text);
+  cursor: pointer;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 500;
+  text-align: left;
+}
+
+.menuItem:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.menuItem:focus-visible {
+  outline: 2px solid var(--accent-color);
+  outline-offset: -2px;
+}
+
+@media (hover: hover) {
+  .menuItem:not(:disabled):hover {
+    background: color-mix(in srgb, var(--map-text) 6%, transparent);
+  }
+}
+
+/* Ссылка меню на очередь: название слева, счётчик справа. */
+.menuItemCount {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.menuDivider {
+  margin: 6px 4px;
+  border-top: 1px solid var(--map-divider);
+}
+
+.menuEmail {
+  padding: 8px 12px;
+  color: var(--map-text-muted);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.menuLogout {
+  color: var(--error-text);
+  font-weight: 600;
+}
+
+.menuError {
+  margin: 6px 4px 2px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: var(--error-bg);
+  color: var(--error-text);
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+/* Очередь модерации: 320 px слева, на весь верх карты. */
+.queue {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  width: min(320px, calc(100vw - 32px));
+  height: 100%;
+  border-right: 1px solid var(--map-divider);
+  background: var(--map-surface);
+  box-shadow: var(--map-shadow-card);
+  color: var(--map-text);
+  animation: rise 0.18s ease-out;
+}
+
+.queueHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 14px 8px 14px 16px;
+}
+
+.queueTitle {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 800;
+  line-height: 1.3;
+}
+
+.queueClose {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  border: none;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--map-text);
+  cursor: pointer;
+  font-size: 22px;
+  line-height: 1;
+}
+
+.queueClose:focus-visible {
+  outline: 2px solid var(--accent-color);
+  outline-offset: 2px;
+}
+
+@media (hover: hover) {
+  .queueClose:hover {
+    background: color-mix(in srgb, var(--map-text) 7%, transparent);
+  }
+}
+
+.queueSub {
+  margin: 0;
+  padding: 0 16px 12px;
+  border-bottom: 1px solid var(--map-divider);
+  color: var(--map-text-muted);
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+.queueList {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 8px;
+}
+
+.queueItem {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  box-sizing: border-box;
+  width: 100%;
+  padding: 10px 8px;
+  border: none;
+  border-bottom: 1px solid var(--map-divider);
+  background: transparent;
+  color: var(--map-text);
+  cursor: pointer;
+  font: inherit;
+  text-align: left;
+}
+
+.queueItem:last-child {
+  border-bottom: none;
+}
+
+.queueItem:focus-visible {
+  outline: 2px solid var(--accent-color);
+  outline-offset: -2px;
+}
+
+@media (hover: hover) {
+  .queueItem:hover {
+    background: color-mix(in srgb, var(--map-text) 6%, transparent);
+  }
+}
+
+/* Выбранная заявка подсвечивается (спецификация 0004). */
+.queueItem[aria-current="true"] {
+  background: light-dark(#fdebc8, color-mix(in srgb, #d97706 24%, Canvas));
+}
+
+.queueDot {
+  flex: none;
+  width: 12px;
+  height: 12px;
+  margin-top: 5px;
+  border-radius: 50%;
+  background: #d97706;
+}
+
+.queueItemText {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.queueItemName {
+  display: block;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.queueItemAddress {
+  display: block;
+  margin-top: 2px;
+  color: var(--map-text-muted);
+  font-size: 13px;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+/* Пустое состояние очереди. */
+.queueEmpty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  margin: auto;
+  padding: 24px 16px;
+  color: var(--map-text-muted);
+  font-size: 14px;
+  line-height: 1.45;
+  text-align: center;
+}
+
+/* Окно заявки: та же база, что у «Подробнее», фото ниже — 180 px. */
+.proposalPhoto {
+  position: relative;
+  display: grid;
+  place-items: center;
+  height: 180px;
+  box-sizing: border-box;
+  border-bottom: 1px solid var(--map-divider);
+  background: var(--map-file-bg);
+  overflow: hidden;
+}
+
+.proposalPhoto .photoImage {
+  height: 100%;
+}
+
+.proposalPhotoMissing {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  color: var(--map-text-muted);
+}
+
+.photoChip {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+}
+
+.photoCaption {
+  position: absolute;
+  bottom: 8px;
+  left: 8px;
+  padding: 4px 10px;
+  border: 1px solid light-dark(#ecedef, rgb(255 255 255 / 0.22));
+  border-radius: 10px;
+  background: rgb(22 24 29 / 0.72);
+  color: #ffffff;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+/* Отметка источника: заявка пришла от посетителя. */
+.sourceMark {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border: 1px solid light-dark(#e3e5e8, var(--map-divider));
+  border-radius: 10px;
+  background: light-dark(#f7f8f5, var(--soft-color));
+  color: var(--map-text-secondary);
+  font-size: 13px;
+}
+
+.sourceMark::before {
+  content: "";
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #d97706;
+}
+
+/* Подсказка о возможном дубле: информирует, решения не блокирует (ADR 0008 §4). */
+.duplicateHint {
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px solid light-dark(#fdebc8, color-mix(in srgb, #d97706 30%, Canvas));
+  border-radius: 10px;
+  background: light-dark(#fdebc8, color-mix(in srgb, #d97706 18%, Canvas));
+  color: light-dark(#8a4b00, #ffd9a8);
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+/* Пояснение отказа: обычная ошибка окна, объявляется ролью alert. */
+.decisionError {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--error-bg);
+  color: var(--error-text);
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+/* Низ окна: пояснение ошибки и кнопки решения справа. */
+.proposalFooter {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 24px 20px;
+  border-top: 1px solid var(--map-divider);
+  background: var(--map-surface);
+}
+
+.proposalActions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.decisionButton {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  height: 40px;
+  padding: 0 16px;
+  border: 1px solid;
+  border-radius: 10px;
+  cursor: pointer;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.decisionButton:focus-visible {
+  outline: 2px solid var(--accent-color);
+  outline-offset: 2px;
+}
+
+.decisionButton:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* «Отклонить» — опасность; «Одобрить» — успех; токены из спецификации 0004. */
+.rejectButton {
+  border-color: light-dark(#f3b7b2, color-mix(in srgb, #dc2626 40%, Canvas));
+  background: light-dark(#feeceb, color-mix(in srgb, #dc2626 18%, Canvas));
+  color: light-dark(#b42318, #ffb3ab);
+}
+
+.approveButton {
+  border-color: light-dark(#15803d, color-mix(in srgb, #15803d 45%, Canvas));
+  background: light-dark(#ecf8f0, color-mix(in srgb, #15803d 20%, Canvas));
+  color: light-dark(#14532d, #b8f5cd);
+}
+
+@media (hover: hover) {
+  .rejectButton:not(:disabled):hover {
+    background: light-dark(#fecdc9, color-mix(in srgb, #dc2626 26%, Canvas));
+  }
+
+  .approveButton:not(:disabled):hover {
+    background: light-dark(#d9f0e0, color-mix(in srgb, #15803d 28%, Canvas));
+  }
+}
+
+/* Метка заявки: оранжевая капля, остриё в точке, курсор-рука. */
+.proposalPin {
+  display: block;
+  width: 36px;
+  height: 45px;
+  cursor: pointer;
+  filter: drop-shadow(0 2px 3px rgb(0 0 0 / 0.25));
+}
+
+.proposalPin svg {
+  display: block;
+}
+
+@keyframes rise {
+  from {
+    transform: translateY(8px);
+    opacity: 0;
+  }
+  to {
+    transform: translateY(0);
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .menu,
+  .queue {
+    animation: none;
+  }
+}
+
+/* На узком экране очередь — нижний лист, как панель фильтров. */
+@media (max-width: 767px) {
+  .queue {
+    top: auto;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    width: auto;
+    height: auto;
+    max-height: 70vh;
+    border: none;
+    border-radius: 20px 20px 0 0;
+  }
+}

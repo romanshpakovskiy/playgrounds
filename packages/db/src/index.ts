@@ -3,7 +3,9 @@ export type { Database, QueryExecutor, Transaction } from "./connection";
 export { geographyPoint, parseGeographyPoint } from "./geography";
 export {
   readProposalForCheck,
+  removeApprovedProposalForCheck,
   removePendingProposalForCheck,
+  removeRejectedProposalForCheck,
 } from "./queries/testDatabase";
 import { checkDatabaseHealth } from "./queries/health";
 import {

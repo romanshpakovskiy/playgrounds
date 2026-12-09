@@ -1,16 +1,74 @@
-import { expect, test, type Page } from "@playwright/test";
+import {
+  closeDb,
+  createProposal,
+  getDb,
+  readProposalForCheck,
+  removeApprovedProposalForCheck,
+  removePendingProposalForCheck,
+  removeRejectedProposalForCheck,
+} from "@playgrounds/db";
+import { CITIES, PROPOSAL_RULES, type Proposal } from "@playgrounds/shared";
+import { expect, test, type Locator, type Page } from "@playwright/test";
+import { config } from "dotenv";
 
 import { ADMIN_EMAIL, ADMIN_PASSWORD } from "./support/admin";
+import { stubMapStyle } from "./support/map";
 
 /*
- * Вход администратора. Сервер получает тестовые ADMIN_EMAIL/ADMIN_PASSWORD_HASH из
- * webServer.env (playwright.config.ts), поэтому production-секреты здесь не нужны.
- * Лимит 5/15 проверяется unit-тестами: параллельные тесты делят один IP.
+ * Вход администратора и модерация заявок. Сервер получает тестовые ADMIN_EMAIL и
+ * ADMIN_PASSWORD_HASH из webServer.env (playwright.config.ts), поэтому production-секреты
+ * здесь не нужны. Лимит 5/15 проверяется unit-тестами: параллельные тесты делят один IP.
+ *
+ * Заявки сверяются прямо в базе приложения: публичный API их не отдаёт. Адрес база берёт
+ * из `.env` (локально) или из окружения (в CI).
  */
+config({ path: "../../.env", quiet: true });
+
 test.describe.configure({ mode: "serial" });
 
 const sessionCookie = async (page: Page) =>
   (await page.context().cookies()).find((cookie) => cookie.name === "admin_session");
+
+/** PNG 1×1: настоящего файла достаточно, чтобы сервер перекодировал его в WebP. */
+const PNG_1X1 =
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==";
+
+/** Фальшивый WebP для посева заявок напрямую в базу: база хранит байты как есть. */
+const seededPhoto = () => ({ data: Buffer.from("RIFF-webp-e2e-photo"), width: 1280, height: 960 });
+
+/** Заявка для сценариев модерации: сеется прямо в базу приложения, имя — уникальное. */
+async function seedProposal(name: string, withPhoto: boolean): Promise<Proposal> {
+  return createProposal(
+    getDb(),
+    {
+      name,
+      description: "Два турника и брусья, резиновое покрытие.",
+      address: "ул. E2E, 1",
+      location: { lon: CITIES.minsk.center.lon, lat: CITIES.minsk.center.lat },
+      equipment: ["pull_up_bar"],
+    },
+    withPhoto ? seededPhoto() : null,
+  );
+}
+
+/** Вход администратора: после него видна оболочка админской карты. */
+async function loginAsAdmin(page: Page): Promise<void> {
+  await page.goto("/admin");
+  await page.getByLabel("Email").fill(ADMIN_EMAIL);
+  await page.getByLabel("Пароль").fill(ADMIN_PASSWORD);
+  await page.getByTestId("admin-submit").click();
+  await expect(page.getByTestId("admin-home")).toBeVisible();
+}
+
+/** Открывает очередь модерации через меню и возвращает её локатор. */
+async function openModerationQueue(page: Page): Promise<Locator> {
+  await page.getByTestId("admin-menu-button").click();
+  await expect(page.getByTestId("admin-menu")).toBeVisible();
+  await page.getByTestId("admin-menu-moderation").click();
+  const queue = page.getByTestId("moderation-queue");
+  await expect(queue).toBeVisible();
+  return queue;
+}
 
 test("«/admin» without a session shows the login form with its validation messages", async ({ page }) => {
   await page.goto("/admin");
@@ -69,7 +127,7 @@ test("a wrong password is explained and does not create a session", async ({ pag
   expect(await sessionCookie(page)).toBeUndefined();
 });
 
-test("the right credentials open the admin state; «Выйти» returns to the form and deletes the cookie", async ({
+test("the right credentials open the admin map; «Выйти» in the menu returns to the form", async ({
   page,
 }) => {
   await page.goto("/admin");
@@ -83,10 +141,10 @@ test("the right credentials open the admin state; «Выйти» returns to the 
   await page.getByTestId("admin-submit").click();
 
   expect((await login).status()).toBe(200);
+  // Оболочка админки: та же карта, чип роли в плашке и кнопка «Меню» со счётчиком.
   await expect(page.getByTestId("admin-home")).toBeVisible();
-  await expect(page.getByTestId("admin-home-email")).toHaveText(
-    `Вы вошли как ${ADMIN_EMAIL}`,
-  );
+  await expect(page.getByTestId("admin-chip")).toHaveText("Админ");
+  await expect(page.getByTestId("admin-menu-button")).toBeVisible();
 
   const cookie = await sessionCookie(page);
   expect(cookie).toBeDefined();
@@ -94,6 +152,14 @@ test("the right credentials open the admin state; «Выйти» returns to the 
   const expiresIn = (cookie?.expires ?? 0) - Date.now() / 1000;
   expect(expiresIn).toBeGreaterThan(11 * 60 * 60);
   expect(expiresIn).toBeLessThan(13 * 60 * 60);
+
+  // Меню: email администратора, счётчик заявок и заглушка «Добавить площадку» до TASK-46.
+  await page.getByTestId("admin-menu-button").click();
+  const menu = page.getByTestId("admin-menu");
+  await expect(menu).toBeVisible();
+  await expect(page.getByTestId("admin-home-email")).toHaveText(ADMIN_EMAIL);
+  await expect(menu.getByRole("button", { name: "Добавить площадку" })).toBeDisabled();
+  await expect(menu.getByTestId("admin-menu-counter")).toHaveText("0");
 
   const logout = page.waitForResponse(
     (res) => res.url().endsWith("/api/admin/session") && res.request().method() === "DELETE",
@@ -106,4 +172,314 @@ test("the right credentials open the admin state; «Выйти» returns to the 
   await expect
     .poll(async () => (await sessionCookie(page)) === undefined)
     .toBe(true);
+});
+
+test.describe("moderation of proposals", () => {
+  test.beforeEach(async ({ page }, testInfo) => {
+    testInfo.setTimeout(60_000);
+    await stubMapStyle(page);
+  });
+
+  // Свой адрес на каждый запуск: окно лимита живёт в общей базе целый час.
+  test.describe("a real submission from the browser", () => {
+    test.use({ extraHTTPHeaders: { "x-forwarded-for": `198.51.100.${(Date.now() % 250) + 1}` } });
+
+    test("guest sends a proposal with a photo; the admin approves it and guests see the site", async ({
+      page,
+    }) => {
+      const name = `E2E модерация ${Date.now()}`;
+      let proposalId: string | null = null;
+
+      try {
+        // Гость отправляет заявку с фото через настоящую форму — дольше трёх секунд,
+        // иначе сработал бы антибот и заявка не сохранилась бы.
+        await page.goto("/");
+        await page.waitForResponse((response) => response.url().includes("/api/sites/within"));
+        await page.getByTestId("suggest-site").click();
+        const dialog = page.getByRole("dialog", { name: "Предложить площадку" });
+        await expect(dialog).toBeVisible();
+        await page.getByTestId("proposal-name").fill(name);
+        await page.getByTestId("proposal-description").fill("Два турника и брусья, резиновое покрытие.");
+        await page.getByTestId("proposal-address").fill("ул. E2E, 1");
+        await page
+          .getByTestId("proposal-photo-input")
+          .setInputFiles({ name: "site.png", mimeType: "image/png", buffer: Buffer.from(PNG_1X1, "base64") });
+        await dialog.getByRole("button", { name: "Турник", exact: true }).click();
+        await page.getByTestId("proposal-point").click();
+        await page.mouse.click(
+          (page.viewportSize()?.width ?? 1280) / 2,
+          (page.viewportSize()?.height ?? 720) / 2,
+        );
+        await expect(page.getByTestId("draft-pin")).toBeVisible();
+
+        await page.waitForTimeout(PROPOSAL_RULES.minFillMs + 250);
+        const created = page.waitForResponse(
+          (response) => response.url().endsWith("/api/proposals") && response.request().method() === "POST",
+        );
+        await page.getByTestId("proposal-submit").click();
+        const response = await created;
+        expect(response.status()).toBe(201);
+        proposalId = ((await response.json()) as { id: string }).id;
+
+        // Публичная карта о заявке не знает: ни площадки, ни фото.
+        const nearby = await page.request.get(
+          `/api/sites?lon=${CITIES.minsk.center.lon}&lat=${CITIES.minsk.center.lat}&radius=100&limit=100`,
+        );
+        const { sites } = (await nearby.json()) as { sites: { name: string | null }[] };
+        expect(sites.some((site) => site.name === name)).toBe(false);
+        const pendingPhotoId = (await readProposalForCheck(proposalId)).proposal?.photoId;
+        expect(pendingPhotoId).not.toBeNull();
+        expect((await page.request.get(`/api/photos/${pendingPhotoId}`)).status()).toBe(404);
+
+        // Админ входит: оранжевая метка с доступным именем, меню со счётчиком.
+        await loginAsAdmin(page);
+        const pin = page.getByRole("img", { name: `${name} — на модерации` });
+        await expect(pin).toBeVisible();
+        await expect(page.getByTestId("admin-counter")).toHaveText("1");
+
+        // Очередь: «1 площадка ждёт решения», элемент с названием и адресом.
+        const queue = await openModerationQueue(page);
+        await expect(queue).toContainText("1 площадка ждёт решения");
+        const item = page.getByTestId("queue-item");
+        await expect(item).toContainText(name);
+        await expect(item).toContainText("ул. E2E, 1");
+
+        // Окно заявки: фото от пользователя, поля и отметка источника.
+        await item.click();
+        const modal = page.getByTestId("proposal-modal");
+        await expect(modal).toContainText(name);
+        await expect(modal).toContainText("Два турника и брусья, резиновое покрытие.");
+        await expect(modal).toContainText("ул. E2E, 1");
+        await expect(modal).toContainText("Заявка посетителя");
+        await expect(modal).toContainText("На модерации");
+        await expect(modal.getByTestId("proposal-photo")).toBeVisible();
+        await expect(modal).toContainText("Фото от пользователя");
+
+        // «Одобрить»: сообщение, окно закрыто, заявка ушла из очереди и с карты.
+        await page.getByTestId("proposal-approve").click();
+        await expect(
+          page.getByRole("status").filter({ hasText: `Площадка «${name}» опубликована` }),
+        ).toBeVisible();
+        await expect(page.getByTestId("proposal-modal")).toHaveCount(0);
+        await expect(page.getByTestId("queue-item").filter({ hasText: name })).toHaveCount(0);
+        await expect(pin).toHaveCount(0);
+
+        // Гость сразу видит площадку и её фото.
+        const { proposal } = await readProposalForCheck(proposalId);
+        expect(proposal).toMatchObject({ status: "approved", siteId: expect.any(String) });
+        const published = await page.request.get(
+          `/api/sites?lon=${CITIES.minsk.center.lon}&lat=${CITIES.minsk.center.lat}&radius=100&limit=100`,
+        );
+        const { sites: publishedSites } = (await published.json()) as { sites: { name: string | null }[] };
+        expect(publishedSites.some((site) => site.name === name)).toBe(true);
+        expect((await page.request.get(`/api/photos/${proposal?.photoId as string}`)).status()).toBe(200);
+      } finally {
+        // База остаётся как была; тест мог остановиться и до решения.
+        if (proposalId) {
+          await removePendingProposalForCheck(proposalId);
+          await removeApprovedProposalForCheck(proposalId);
+        }
+        await closeDb();
+      }
+    });
+  });
+
+  test("«Отклонить» removes the proposal, its photo and the pin; the public map is unchanged", async ({
+    page,
+  }) => {
+    const name = `E2E отклонение ${Date.now()}`;
+    const seeded = await seedProposal(name, true);
+
+    try {
+      await loginAsAdmin(page);
+
+      // Метка заявки открывает то же окно, что и элемент очереди.
+      const pin = page.getByRole("img", { name: `${name} — на модерации` });
+      await expect(pin).toBeVisible();
+      await pin.click();
+
+      const modal = page.getByTestId("proposal-modal");
+      await expect(modal).toContainText(name);
+      // Снимок берётся через админский маршрут: публичный такое фото не отдаёт.
+      const photo = modal.getByTestId("proposal-photo");
+      await expect(photo).toHaveAttribute("src", `/api/admin/photos/${seeded.photoId as string}`);
+      await expect(photo).toBeVisible();
+
+      await page.getByTestId("proposal-reject").click();
+      await expect(
+        page.getByRole("status").filter({ hasText: `Заявка «${name}» отклонена` }),
+      ).toBeVisible();
+
+      // Заявка исчезла и из очереди, и с карты.
+      await expect(page.getByTestId("queue-item").filter({ hasText: name })).toHaveCount(0);
+      await expect(pin).toHaveCount(0);
+
+      // Фото удалено вместе с решением; публично площадки нет.
+      const { proposal, photoBytes } = await readProposalForCheck(seeded.id);
+      expect(proposal).toMatchObject({ status: "rejected", photoId: null });
+      expect(photoBytes).toBeNull();
+      expect((await page.request.get(`/api/photos/${seeded.photoId as string}`)).status()).toBe(404);
+      const nearby = await page.request.get(
+        `/api/sites?lon=${CITIES.minsk.center.lon}&lat=${CITIES.minsk.center.lat}&radius=100&limit=100`,
+      );
+      const { sites } = (await nearby.json()) as { sites: { name: string | null }[] };
+      expect(sites.some((site) => site.name === name)).toBe(false);
+    } finally {
+      // Заявку убираем в любом состоянии: тест мог остановиться и до отклонения.
+      await removePendingProposalForCheck(seeded.id);
+      await removeRejectedProposalForCheck(seeded.id);
+      await closeDb();
+    }
+  });
+
+  test("the moderation API checks the session and the Origin, and refuses a second decision", async ({
+    page,
+    request,
+  }) => {
+    const name = `E2E API ${Date.now()}`;
+    const seeded = await seedProposal(name, true);
+
+    try {
+      // Вход в браузере: cookie теперь в контексте, Origin известен из адреса страницы.
+      await loginAsAdmin(page);
+      const api = page.context().request;
+      const origin = new URL(page.url()).origin;
+
+      // Изолированный клиент без cookie: даже с явным Origin сессии нет — 401 (ADR 0007).
+      expect((await request.get("/api/admin/proposals?status=pending")).status()).toBe(401);
+      expect(
+        (
+          await request.post(`/api/admin/proposals/${seeded.id}/decision`, {
+            headers: { origin },
+            data: { decision: "approve" },
+          })
+        ).status(),
+      ).toBe(401);
+      expect((await request.get(`/api/admin/photos/${seeded.photoId as string}`)).status()).toBe(401);
+
+      // С cookie, но без Origin — 403: небраузерный клиент обязан задать Origin (ADR 0007).
+      const noOrigin = await api.post(`/api/admin/proposals/${seeded.id}/decision`, {
+        data: { decision: "approve" },
+      });
+      expect(noOrigin.status()).toBe(403);
+      expect(await noOrigin.json()).toEqual({ error: "forbidden_origin" });
+
+      // С Origin решение принимается; повторное невозможно — 409.
+      const first = await api.post(`/api/admin/proposals/${seeded.id}/decision`, {
+        headers: { origin },
+        data: { decision: "approve" },
+      });
+      expect(first.status()).toBe(200);
+
+      const second = await api.post(`/api/admin/proposals/${seeded.id}/decision`, {
+        headers: { origin },
+        data: { decision: "approve" },
+      });
+      expect(second.status()).toBe(409);
+      expect(await second.json()).toEqual({ error: "proposal_already_decided" });
+
+      // Публично площадка уже видна — решение применено один раз.
+      const nearby = await api.get(
+        `/api/sites?lon=${CITIES.minsk.center.lon}&lat=${CITIES.minsk.center.lat}&radius=100&limit=100`,
+      );
+      const { sites } = (await nearby.json()) as { sites: { name: string | null }[] };
+      expect(sites.some((site) => site.name === name)).toBe(true);
+    } finally {
+      // Заявку убираем в любом состоянии: тест мог остановиться и до решения.
+      await removePendingProposalForCheck(seeded.id);
+      await removeApprovedProposalForCheck(seeded.id);
+      await closeDb();
+    }
+  });
+
+  test("the empty queue explains itself and closes back to the menu button", async ({ page }) => {
+    // Очередь подменена пустой: состояние проверяется безотносительно чужих заявок.
+    await page.route(/\/api\/admin\/proposals\?/, (route) =>
+      route.fulfill({ status: 200, json: { proposals: [] } }),
+    );
+
+    await loginAsAdmin(page);
+
+    await page.getByTestId("admin-menu-button").click();
+    await expect(page.getByTestId("admin-menu-counter")).toHaveText("0");
+    await page.getByTestId("admin-menu-moderation").click();
+
+    const queue = page.getByTestId("moderation-queue");
+    await expect(queue).toContainText("Очередь пуста");
+    await expect(page.getByTestId("queue-empty")).toHaveText(
+      "Новых заявок нет. Все площадки проверены.",
+    );
+
+    await page.getByRole("button", { name: "Закрыть список" }).click();
+    await expect(queue).toHaveCount(0);
+    await expect(page.getByTestId("admin-menu-button")).toBeFocused();
+  });
+
+  test("a decision already made elsewhere is explained in the window and refreshes the queue", async ({
+    page,
+  }) => {
+    const name = `E2E повторное решение ${Date.now()}`;
+    const seeded = await seedProposal(name, false);
+
+    try {
+      // Ближайшая площадка для подсказки о дубле: ответ поиска подменяем (ADR 0008 §4).
+      await page.route(
+        /\/api\/sites\?/,
+        (route) =>
+          route.fulfill({
+            status: 200,
+            json: {
+              sites: [
+                {
+                  id: "123e4567-e89b-42d3-a456-426614174000",
+                  externalId: "node/2001",
+                  city: "minsk",
+                  name: "Турники у школы",
+                  location: { lon: CITIES.minsk.center.lon, lat: CITIES.minsk.center.lat },
+                  equipment: ["pull_up_bar"],
+                  description: null,
+                  address: null,
+                  photoId: null,
+                  source: "osm",
+                  distanceMeters: 31.6,
+                },
+              ],
+            },
+          }),
+      );
+
+      await loginAsAdmin(page);
+      await openModerationQueue(page);
+      await page.getByTestId("queue-item").click();
+
+      const modal = page.getByTestId("proposal-modal");
+      // Заявка без фото: вместо снимка — заглушка.
+      await expect(modal).toContainText("Пользователь не приложил фото");
+      await expect(modal.getByTestId("proposal-photo")).toHaveCount(0);
+      // Подсказка о возможном дубле — названием и расстоянием, решения не блокирует.
+      const hint = page.getByTestId("proposal-duplicate");
+      await expect(hint).toBeVisible();
+      await expect(hint).toContainText("Рядом уже есть площадка: «Турники у школы» — 32 м");
+      await expect(page.getByTestId("proposal-reject")).toBeEnabled();
+      await expect(page.getByTestId("proposal-approve")).toBeEnabled();
+
+      // Второе решение — 409: окно поясняет и остаётся, очередь перечитывается.
+      await page.route(/\/api\/admin\/proposals\/.+\/decision/, (route) =>
+        route.fulfill({ status: 409, json: { error: "proposal_already_decided" } }),
+      );
+      await page.getByTestId("proposal-approve").click();
+
+      const error = page.getByTestId("proposal-error");
+      await expect(error).toHaveAttribute("role", "alert");
+      await expect(error).toHaveText("По этой заявке уже есть решение. Список обновлён.");
+      await expect(page.getByTestId("proposal-modal")).toBeVisible();
+      await expect(page.getByTestId("proposal-reject")).toBeEnabled();
+      // Очередь перечитана: заявка всё ещё в ней, решение не исчезло.
+      await expect(page.getByTestId("queue-item").filter({ hasText: name })).toHaveCount(1);
+    } finally {
+      // Решение так и не принято (маршрут подменён) — заявка ещё непроверенная.
+      await removePendingProposalForCheck(seeded.id);
+      await closeDb();
+    }
+  });
 });

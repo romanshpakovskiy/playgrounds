@@ -4,9 +4,12 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vites
 import { closeDb } from "../connection";
 import { getPhoto } from "./photos";
 import { createProposal, decideProposal, findProposalById } from "./proposals";
+import { findSiteById } from "./sites";
 import {
   readProposalForCheck,
+  removeApprovedProposalForCheck,
   removePendingProposalForCheck,
+  removeRejectedProposalForCheck,
   createTestDatabase,
 } from "./testDatabase";
 
@@ -77,6 +80,60 @@ describePostgis("support of end-to-end tests", () => {
     for (const id of ["node/1", "", "1; DROP TABLE site_proposals"]) {
       await expect(removePendingProposalForCheck(id)).rejects.toThrow();
       await expect(readProposalForCheck(id)).rejects.toThrow();
+      await expect(removeApprovedProposalForCheck(id)).rejects.toThrow();
+      await expect(removeRejectedProposalForCheck(id)).rejects.toThrow();
     }
+  });
+
+  it("removes an approved proposal together with its site and the transferred photo", async () => {
+    const database = testDatabase.getDatabase();
+    const approved = await createProposal(database, input, photo);
+    await decideProposal(database, approved.id, "approve", "minsk");
+
+    const decided = await findProposalById(database, approved.id);
+    expect(decided).toMatchObject({ status: "approved", siteId: expect.any(String) });
+    // Фото перешло площадке: заявка и площадка указывают на один его идентификатор.
+    expect(decided?.photoId).toBe(approved.photoId);
+    expect(await getPhoto(database, approved.photoId ?? "")).not.toBeNull();
+    expect(await findSiteById(database, decided?.siteId ?? "")).not.toBeNull();
+
+    expect(await removeApprovedProposalForCheck(approved.id)).toBe(true);
+
+    expect(await findProposalById(database, approved.id)).toBeNull();
+    expect(await findSiteById(database, decided?.siteId ?? "")).toBeNull();
+    expect(await getPhoto(database, approved.photoId ?? "")).toBeNull();
+    // Повторный вызов не находит заявку — и не мешает.
+    expect(await removeApprovedProposalForCheck(approved.id)).toBe(false);
+  });
+
+  it("leaves proposals of other statuses to their own cleaners", async () => {
+    const database = testDatabase.getDatabase();
+    const pending = await createProposal(database, input, null);
+    const rejected = await createProposal(database, { ...input, name: "Отклонённая" }, photo);
+    await decideProposal(database, rejected.id, "reject", "minsk");
+
+    expect(await removeApprovedProposalForCheck(pending.id)).toBe(false);
+    expect(await removeApprovedProposalForCheck(rejected.id)).toBe(false);
+    expect(await removeRejectedProposalForCheck(pending.id)).toBe(false);
+
+    expect(await findProposalById(database, pending.id)).not.toBeNull();
+    expect(await removePendingProposalForCheck(pending.id)).toBe(true);
+    expect(await removeRejectedProposalForCheck(rejected.id)).toBe(true);
+  });
+
+  it("removes a rejected proposal and any photo that might have stayed", async () => {
+    const database = testDatabase.getDatabase();
+    const rejected = await createProposal(database, input, photo);
+    await decideProposal(database, rejected.id, "reject", "minsk");
+
+    // Отклонение уже удалило фото и убрало ссылку из заявки (спецификация 0004).
+    const decided = await findProposalById(database, rejected.id);
+    expect(decided).toMatchObject({ status: "rejected", photoId: null });
+    expect(await getPhoto(database, rejected.photoId ?? "")).toBeNull();
+
+    expect(await removeRejectedProposalForCheck(rejected.id)).toBe(true);
+    expect(await findProposalById(database, rejected.id)).toBeNull();
+    // Повторный вызов не находит заявку — и не мешает.
+    expect(await removeRejectedProposalForCheck(rejected.id)).toBe(false);
   });
 });
