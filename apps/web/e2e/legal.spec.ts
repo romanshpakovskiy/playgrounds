@@ -1,9 +1,10 @@
 import { expect, test, type Page } from "@playwright/test";
 
 const pages = [
-  ["/privacy", "Политика конфиденциальности"],
-  ["/terms", "Условия использования"],
-] as const;
+  // Третий элемент — ключевые фразы, которые обязаны остаться в текстах страниц.
+  ["/privacy", "Политика конфиденциальности", ["Заявки на новые площадки", "90 дней", "IP-адрес"]] as const,
+  ["/terms", "Условия использования", ["Присылаемые материалы", "рекламу", "OpenStreetMap"]] as const,
+];
 
 /** Самая узкая допустимая строка заголовка — доля ширины заголовка. */
 const MIN_LINE_SHARE = 0.2;
@@ -28,7 +29,7 @@ const headingLineShares = (page: Page): Promise<number[]> =>
     return [...byLine.values()].map((line) => line / width);
   });
 
-for (const [path, title] of pages) {
+for (const [path, title, phrases] of pages) {
   test(`${path} opens, names the draft status and mentions OpenStreetMap`, async ({ page }) => {
     await page.goto(path);
 
@@ -39,6 +40,10 @@ for (const [path, title] of pages) {
       page.getByRole("link", { name: /OpenStreetMap/ }).first(),
     ).toHaveAttribute("href", "https://www.openstreetmap.org/copyright");
     await expect(page.getByRole("link", { name: "Обратно" })).toHaveAttribute("href", "/about");
+    // Разделы о пользовательском контенте — на своих страницах (задача R1.12).
+    for (const phrase of phrases) {
+      await expect(page.getByText(phrase).first(), phrase).toBeVisible();
+    }
   });
 
   test(`${path} scrolls to the end on a narrow phone`, async ({ browser }) => {

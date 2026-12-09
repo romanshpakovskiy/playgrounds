@@ -145,6 +145,21 @@ test("«Предложить площадку» opens a form with the fields of 
   await expect(dialog.getByRole("button", { name: "Закрыть" })).toBeVisible();
 });
 
+test("the guest form asks for agreement and links the policy and the terms", async ({ page }) => {
+  await openForm(page);
+
+  const note = page.getByTestId("form-legal-note");
+  await expect(note).toBeVisible();
+  // Ссылки ведут на страницы документов; подписи — в падеже самого предложения.
+  await expect(note.getByRole("link", { name: "условиями использования" })).toHaveAttribute(
+    "href",
+    "/terms",
+  );
+  await expect(
+    note.getByRole("link", { name: "политикой конфиденциальности" }),
+  ).toHaveAttribute("href", "/privacy");
+});
+
 test("sending stays disabled until there is a name and a point; the hint names what is missing", async ({
   page,
 }) => {

@@ -184,6 +184,8 @@ describePostgis("Proposals", () => {
     const old = await createProposal(database, { ...input, name: "Старая" }, null);
     const recent = await createProposal(database, { ...input, name: "Свежая" }, null);
     const kept = await createProposal(database, { ...input, name: "Принятая" }, null);
+    // Непроверенная заявка не имеет решения — очистка её не касается вовсе.
+    const pending = await createProposal(database, { ...input, name: "Ожидающая" }, null);
     await decideProposal(database, old.id, "reject", "minsk");
     await decideProposal(database, recent.id, "reject", "minsk");
     await decideProposal(database, kept.id, "approve", "minsk");
@@ -199,6 +201,7 @@ describePostgis("Proposals", () => {
     expect(await findProposalById(database, old.id)).toBeNull();
     expect(await findProposalById(database, recent.id)).not.toBeNull();
     expect(await findProposalById(database, kept.id)).not.toBeNull();
+    expect(await findProposalById(database, pending.id)).not.toBeNull();
   });
 });
 

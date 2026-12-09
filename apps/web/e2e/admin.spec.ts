@@ -515,6 +515,8 @@ test.describe("admin adds a site directly", () => {
       // Форма та же, что у гостя: свои заголовок, пояснение и кнопка (AC #1, спецификация 0004).
       const dialog = page.getByRole("dialog", { name: "Добавить площадку" });
       await expect(dialog).toBeVisible();
+      // Строка согласия — только гостевой форме: администратор — владелец проекта (ADR 0012 §6).
+      await expect(page.getByTestId("form-legal-note")).toHaveCount(0);
       const lead = dialog.getByText("Площадка сразу появится на карте, без модерации.");
       await expect(lead).toBeVisible();
       expect(await contrastOf(lead)).toBeGreaterThanOrEqual(4.5);
@@ -695,6 +697,8 @@ test.describe("admin edits and deletes sites", () => {
       // Форма редактирования: свои заголовок, пояснение и кнопка; поля заполнены заранее.
       const dialog = page.getByRole("dialog", { name: "Редактировать площадку" });
       await expect(dialog).toBeVisible();
+      // Строка согласия — только гостевой форме (ADR 0012 §6).
+      await expect(page.getByTestId("form-legal-note")).toHaveCount(0);
       await expect(dialog).toContainText("Изменения сразу появятся у всех пользователей.");
       const submit = page.getByTestId("proposal-submit");
       await expect(submit).toHaveText("Сохранить");

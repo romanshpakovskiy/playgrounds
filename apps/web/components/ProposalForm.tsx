@@ -14,6 +14,7 @@ import {
   type SiteSummary,
 } from "@playgrounds/shared";
 import { useRouter } from "next/navigation";
+import Link from "next/link";
 import {
   useEffect,
   useId,
@@ -731,6 +732,15 @@ export function ProposalForm({
               )
             )}
           </div>
+          {/* Согласие — только гостевой форме: администратор — владелец проекта (ADR 0012 §6). */}
+          {mode === "guest" && (
+            <p className={styles.fieldNote} data-testid="form-legal-note">
+              {messages["form.legalNote"]}{" "}
+              <Link href="/terms">{messages["form.legalTerms"]}</Link>
+              {" и "}
+              <Link href="/privacy">{messages["form.legalPrivacy"]}</Link>.
+            </p>
+          )}
           <div className={styles.formActions}>
             {/* Режим редактирования: слева внизу удаление с подтверждением (спецификация 0004). */}
             {editing &&
