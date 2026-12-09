@@ -4,14 +4,18 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vites
 import { closeDb } from "../connection";
 import { getPhoto } from "./photos";
 import { createProposal, decideProposal, findProposalById } from "./proposals";
-import { findSiteById } from "./sites";
+import { findSiteById, findSitesInBoundingBox, upsertOsmSites } from "./sites";
+import { createOwnSite, deleteSite } from "./siteEdits";
 import {
   readProposalForCheck,
   removeApprovedProposalForCheck,
   removePendingProposalForCheck,
   removeRejectedProposalForCheck,
+  removeSiteRowForCheck,
   createTestDatabase,
+  rawRows,
 } from "./testDatabase";
+import { sql } from "drizzle-orm";
 
 const testDatabase = createTestDatabase();
 const describePostgis = process.env.CI
@@ -135,5 +139,48 @@ describePostgis("support of end-to-end tests", () => {
     expect(await findProposalById(database, rejected.id)).toBeNull();
     // Повторный вызов не находит заявку — и не мешает.
     expect(await removeRejectedProposalForCheck(rejected.id)).toBe(false);
+  });
+
+  it("removes any site row for a check: own sites and the soft-deleted OSM records", async () => {
+    const database = testDatabase.getDatabase();
+    const own = await createOwnSite(database, input, { city: "minsk", photo });
+
+    // Площадка из OSM с уникальным объектом: после deleteSite она остаётся мягко
+    // удалённой записью — именно её и приходится убирать после сквозного теста.
+    const imported = await upsertOsmSites(database, [
+      {
+        externalId: "node/3001",
+        city: "minsk",
+        name: "Турники в парке",
+        location: { lon: 27.5615, lat: 53.9045 },
+        equipment: ["pull_up_bar"],
+        sourceTags: {},
+      },
+    ]);
+    expect(imported).toBe(1);
+    const osm = (
+      await findSitesInBoundingBox(database, { west: 27.5, south: 53.85, east: 27.7, north: 53.95, limit: 50 })
+    ).find((site) => site.externalId === "node/3001");
+    expect(osm).toBeDefined();
+    expect(await deleteSite(database, osm?.id ?? "")).toBe(true);
+    expect(await findSiteById(database, osm?.id ?? "")).toBeNull();
+
+    expect(await removeSiteRowForCheck(own.id)).toBe(true);
+    expect(await findSiteById(database, own.id)).toBeNull();
+    expect(await getPhoto(database, own.photoId ?? "")).toBeNull();
+
+    expect(await removeSiteRowForCheck(osm?.id ?? "")).toBe(true);
+    // Запись ушла целиком — не просто скрыта отметкой удаления.
+    const leftovers = await rawRows(
+      database,
+      sql`SELECT id FROM sites WHERE sites.id = ${osm?.id ?? ""}`,
+    );
+    expect(leftovers).toEqual([]);
+    // Повторный вызов не находит строку — и не мешает.
+    expect(await removeSiteRowForCheck(osm?.id ?? "")).toBe(false);
+
+    for (const id of ["node/1", "", "1; DROP TABLE sites"]) {
+      await expect(removeSiteRowForCheck(id), id).rejects.toThrow();
+    }
   });
 });

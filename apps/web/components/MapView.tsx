@@ -189,6 +189,8 @@ export default function MapView({ admin }: MapViewProps = {}) {
   const [isFormOpen, setIsFormOpen] = useState(false);
   // Режим общей формы: гость предлагает площадку, админ добавляет её сразу (ADR 0010 §3).
   const [formMode, setFormMode] = useState<ProposalFormMode>("guest");
+  // Режим adminEdit: площадка до правки — префилл формы и цель PATCH/DELETE (ADR 0011 §4).
+  const [editSite, setEditSite] = useState<SiteSummary | null>(null);
   const [isPicking, setIsPicking] = useState(false);
   const [draftPoint, setDraftPoint] = useState<Coordinates | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -767,6 +769,7 @@ export default function MapView({ admin }: MapViewProps = {}) {
     setIsPicking(false);
     setIsFormOpen(false);
     setDraftPoint(null);
+    setEditSite(null);
   };
 
   const handleSubmitted = () => {
@@ -778,7 +781,27 @@ export default function MapView({ admin }: MapViewProps = {}) {
       void fetchSites();
       return;
     }
+    if (formMode === "adminEdit") {
+      // Правка видна всем сразу; карточка остаётся открытой и показывает свежие данные.
+      showNotice(messages["admin.sites.saved"]);
+      void fetchSites();
+      return;
+    }
     showNotice(messages["form.done"]);
+  };
+
+  /** Площадка удалена из формы редактирования: окно ушло, метки и карточка — тоже. */
+  const handleDeleted = () => {
+    setIsFormOpen(false);
+    setIsPicking(false);
+    setDraftPoint(null);
+    setEditSite(null);
+    // Карточку закрываем сразу, не дожидаясь перечитывания списка: иначе на миг
+    // снова показалась бы уже удалённая площадка.
+    setSelectedSiteId(null);
+    setIsCardOpen(false);
+    showNotice(messages["admin.sites.deleteDone"]);
+    void fetchSites();
   };
 
   /** Закрыть меню: фокус возвращается кнопке «Меню». */
@@ -996,6 +1019,16 @@ export default function MapView({ admin }: MapViewProps = {}) {
             key={selectedSite.id}
             site={selectedSite}
             onDetails={() => setIsDetailsOpen(true)}
+            // Админская карточка: единственная кнопка — «Редактировать» (спецификация 0004).
+            onEdit={
+              admin
+                ? () => {
+                    setEditSite(selectedSite);
+                    setFormMode("adminEdit");
+                    setIsFormOpen(true);
+                  }
+                : undefined
+            }
             onClose={closeCard}
           />
         )}
@@ -1091,12 +1124,19 @@ export default function MapView({ admin }: MapViewProps = {}) {
       {isFormOpen && (
         <ProposalForm
           mode={formMode}
+          editSite={formMode === "adminEdit" ? (editSite ?? undefined) : undefined}
           isPicking={isPicking}
-          point={draftPoint}
+          // В режиме правки точка уже есть — своя у площадки; черновик появляется только после переноса.
+          point={
+            formMode === "adminEdit" ? (draftPoint ?? editSite?.location ?? null) : draftPoint
+          }
           onPickPoint={() => setIsPicking(true)}
           onSubmitted={handleSubmitted}
+          onDeleted={formMode === "adminEdit" ? handleDeleted : undefined}
           onClose={closeForm}
-          returnFocusTo={formMode === "adminAdd" ? menuButtonRef : suggestButtonRef}
+          returnFocusTo={
+            formMode === "guest" ? suggestButtonRef : menuButtonRef
+          }
         />
       )}
     </div>

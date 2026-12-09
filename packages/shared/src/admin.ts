@@ -83,8 +83,8 @@ export const adminModerationErrorSchema = z.enum([
 export type AdminModerationError = z.infer<typeof adminModerationErrorSchema>;
 
 /**
- * Ответ 201 маршрута `POST /api/admin/sites`: площадка, созданная администратором,
- * в общей форме, которой пользуется карта и карточка (ADR 0010).
+ * Ответ 201 маршрута `POST /api/admin/sites` и 200 маршрута `PATCH /api/admin/sites/[id]`:
+ * площадка в общей форме, которой пользуется карта и карточка (ADR 0010/0011).
  */
 export const adminSiteCreatedSchema = z
   .object({ site: siteSummarySchema })
@@ -117,6 +117,14 @@ export const adminSiteErrorSchema = z.enum([
   "internal_error",
 ]);
 export type AdminSiteError = z.infer<typeof adminSiteErrorSchema>;
+
+/**
+ * Явное действие с существующим фото при правке площадки (ADR 0011 §1). Замены в
+ * списке нет: её означает сам файл `photo` в multipart-форме. Отсутствие и файла,
+ * и действия — «оставить как есть».
+ */
+export const adminSitePhotoActionSchema = z.enum(["keep", "remove"]);
+export type AdminSitePhotoAction = z.infer<typeof adminSitePhotoActionSchema>;
 
 /**
  * Подзаголовок очереди в русских формах: «1 площадка ждёт решения»,

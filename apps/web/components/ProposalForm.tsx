@@ -11,6 +11,7 @@ import {
   type Equipment,
   type ProposalField,
   type ProposalFieldReason,
+  type SiteSummary,
 } from "@playgrounds/shared";
 import { useRouter } from "next/navigation";
 import {
@@ -24,7 +25,8 @@ import {
   type RefObject,
 } from "react";
 
-import { sendSite } from "@/app/lib/admin/sites";
+import { editSite as patchSite, removeSite, sendSite } from "@/app/lib/admin/sites";
+import { osmObjectUrl } from "@/app/lib/siteLinks";
 import {
   findNearbyDuplicate,
   photoIssue,
@@ -41,22 +43,26 @@ type FieldIssue = { field: ProposalField; reason: ProposalFieldReason };
 
 /**
  * Режим формы (спецификация 0004: одна форма на три режима): гость предлагает
- * площадку на проверку, администратор добавляет её сразу. Тексты и адрес отправки
- * зависят от режима, поля — одни и те же. Режим правки придёт в TASK-47.
+ * площадку на проверку, администратор добавляет её сразу или правит существующую.
+ * Тексты и адрес отправки зависят от режима, поля — одни и те же.
  */
-export type ProposalFormMode = "guest" | "adminAdd";
+export type ProposalFormMode = "guest" | "adminAdd" | "adminEdit";
 
 type ProposalFormProps = {
   /** Режим по умолчанию — гостевой: страница «/» своего поведения не меняет (ADR 0010 §3). */
   mode?: ProposalFormMode;
+  /** Режим adminEdit: площадка до правки — префилл всех полей и цель PATCH/DELETE. */
+  editSite?: SiteSummary | undefined;
   /** Идёт выбор точки: окно закрыто, пока посетитель кликает по карте. */
   isPicking: boolean;
-  /** Выбранная на карте точка. */
+  /** Выбранная на карте точка; в режиме правки — перенесённая или текущая. */
   point: Coordinate | null;
   /** Скрыть окно и выбрать точку кликом по карте. */
   onPickPoint: () => void;
-  /** Заявка принята: окно закрывается, посетителя благодарит сообщение на карте. */
+  /** Заявка или правка принята: окно закрывается, результат объявляет сообщение на карте. */
   onSubmitted: () => void;
+  /** Режим adminEdit: площадка удалена — окно закрывается, карта обновится. */
+  onDeleted?: (() => void) | undefined;
   onClose: () => void;
   /** Элемент, к которому фокус возвращается, когда окно закрывается. */
   returnFocusTo: RefObject<HTMLElement | null>;
@@ -80,14 +86,17 @@ const keepEnterInField = (event: KeyboardEvent<HTMLInputElement>) => {
  * Форма площадки (прототип): название, описание, фото, адрес, точка на карте
  * и снаряды. Нативный `<dialog>` держит фокус внутри и закрывается клавишей Esc. Пока
  * точку выбирают, окно закрыто, а состояние формы живёт — заполненное не теряется.
- * Гостевый режим отправляет заявку на проверку, админский публикует сразу (ADR 0010).
+ * Гостевый режим отправляет заявку на проверку, админские публикуют сразу
+ * (ADR 0010/0011: добавление и правка — режимы одной формы).
  */
 export function ProposalForm({
   mode = "guest",
+  editSite,
   isPicking,
   point,
   onPickPoint,
   onSubmitted,
+  onDeleted,
   onClose,
   returnFocusTo,
 }: ProposalFormProps) {
@@ -98,13 +107,27 @@ export function ProposalForm({
   const fileRef = useRef<HTMLInputElement>(null);
   /** Точку уже выбирали: вернувшись с карты, фокус встаёт на кнопку точки, а не на название. */
   const pickedBeforeRef = useRef(false);
+  const deleteButtonRef = useRef<HTMLButtonElement>(null);
+  const deleteCancelRef = useRef<HTMLButtonElement>(null);
 
-  const [name, setName] = useState("");
-  const [description, setDescription] = useState("");
-  /** null — адрес не вводили; тогда в поле подставляется текст по выбранной точке. */
-  const [address, setAddress] = useState<string | null>(null);
+  // Режим правки: площадка до изменений — префилл и цель PATCH/DELETE.
+  const editing = mode === "adminEdit" ? (editSite ?? null) : null;
+  const isAdminAdd = mode === "adminAdd";
+  const isAdminEdit = editing !== null;
+
+  const [name, setName] = useState(editing?.name ?? "");
+  const [description, setDescription] = useState(editing?.description ?? "");
+  /**
+   * null — адрес не вводили; тогда в поле подставляется текст по выбранной точке.
+   * В режиме правки поле инициализировано значением площадки (пусть пустым):
+   * нетронутое поле не подставляет «Точку на карте» и не пишет мусор (ADR 0011 §4).
+   * Гостю и добавлению оставлен null — подстановка адреса по точке их и украшает.
+   */
+  const [address, setAddress] = useState<string | null>(editing ? (editing.address ?? "") : null);
   const [photo, setPhoto] = useState<File | null>(null);
-  const [equipment, setEquipment] = useState<Equipment[]>([]);
+  /** Режим правки: администратор попросил убрать текущее фото площадки. */
+  const [isPhotoRemoved, setIsPhotoRemoved] = useState(false);
+  const [equipment, setEquipment] = useState<Equipment[]>(editing?.equipment ?? []);
   const [isSending, setIsSending] = useState(false);
   const [fieldIssues, setFieldIssues] = useState<FieldIssue[]>([]);
   const [formError, setFormError] = useState<FormError | null>(null);
@@ -117,12 +140,29 @@ export function ProposalForm({
   } | null>(null);
   /** Время от открытия формы: быстрее трёх секунд заполняет скрипт, а не человек. */
   const openedAtRef = useRef<number | null>(null);
+  /** Подтверждение удаления: вместо «Удалить» — вопрос и кнопки «Отмена»/«Удалить». */
+  const [isConfirmingDelete, setIsConfirmingDelete] = useState(false);
+  const [isDeleting, setIsDeleting] = useState(false);
 
   // Режим меняет только тексты и адрес отправки; поля и поведение окна — одни и те же.
-  const isAdminAdd = mode === "adminAdd";
-  const titleText = isAdminAdd ? messages["admin.sites.formTitle"] : messages["form.title"];
-  const hintText = isAdminAdd ? messages["admin.sites.formHint"] : messages["form.hint"];
-  const submitText = isAdminAdd ? messages["admin.sites.formSubmit"] : messages["form.submit"];
+  const titleText =
+    mode === "adminAdd"
+      ? messages["admin.sites.formTitle"]
+      : mode === "adminEdit"
+        ? messages["admin.sites.editTitle"]
+        : messages["form.title"];
+  const hintText =
+    mode === "adminAdd"
+      ? messages["admin.sites.formHint"]
+      : mode === "adminEdit"
+        ? messages["admin.sites.editHint"]
+        : messages["form.hint"];
+  const submitText =
+    mode === "adminAdd"
+      ? messages["admin.sites.formSubmit"]
+      : mode === "adminEdit"
+        ? messages["admin.sites.save"]
+        : messages["form.submit"];
 
   const titleId = useId();
   const fieldId = useId();
@@ -170,6 +210,22 @@ export function ProposalForm({
     };
   }, [returnFocusTo]);
 
+  // Подтверждение удаления появляется — фокус сразу на «Отмена»: безопасное действие
+  // под рукой, Enter по умолчанию ничего не ломает. «Отмена» возвращает фокус кнопке
+  // «Удалить»: в эффекте, потому что она перемонтируется вместе с ответом setState.
+  const wasConfirmingDeleteRef = useRef(false);
+  useEffect(() => {
+    if (isConfirmingDelete) {
+      wasConfirmingDeleteRef.current = true;
+      deleteCancelRef.current?.focus();
+      return;
+    }
+    if (wasConfirmingDeleteRef.current) {
+      wasConfirmingDeleteRef.current = false;
+      deleteButtonRef.current?.focus();
+    }
+  }, [isConfirmingDelete]);
+
   const reasonOf = (field: ProposalField): ProposalFieldReason | undefined =>
     fieldIssues.find((issue) => issue.field === field)?.reason;
   const clearFieldIssue = (field: ProposalField) =>
@@ -198,15 +254,22 @@ export function ProposalForm({
   const hasPoint = point !== null;
   // Точка вне города пилота: сервер такую заявку отклонит, отправка недоступна.
   const pointOutsideCity = point !== null && !isWithinPilotCity(point);
-  const canSubmit = hasName && hasPoint && !pointOutsideCity && !isSending;
+  const canSubmit = hasName && hasPoint && !pointOutsideCity && !isSending && !isDeleting;
   // Подсказка о правилах видна, когда отправка недоступна, а заполнение уже начато: есть только
   // название или только точка.
   const showRequiredHint = hasName !== hasPoint;
   const addressValue = address ?? (hasPoint ? messages["form.pointAsAddress"] : "");
+  // Режим правки: точка перенесена с текущего места площадки (спецификация 0004 —
+  // кнопка тогда читается «Точка выбрана · изменить», а до переноса — «Переместить…»).
+  const pointMoved =
+    editing !== null &&
+    point !== null &&
+    (point.lon !== editing.location.lon || point.lat !== editing.location.lat);
 
   const close = () => {
-    // Пока заявка уходит, окно не закрывают: иначе посетитель не узнает результат и пришлёт снова.
-    if (isSending) {
+    // Пока отправка или удаление в полёте, окно не закрывают: иначе результат потеряется
+    // (DELETE на сервере успеет пройти, а карта узнает об этом только при следующей догрузке).
+    if (isSending || isDeleting) {
       return;
     }
     dialogRef.current?.close();
@@ -237,6 +300,12 @@ export function ProposalForm({
     if (fileRef.current) {
       fileRef.current.value = "";
     }
+  };
+
+  /** Режим правки: «Убрать» у текущего фото — площадка останется без фото (ADR 0011 §1). */
+  const removeCurrentPhoto = () => {
+    setIsPhotoRemoved(true);
+    clearFieldIssue("photo");
   };
 
   const toggleEquipment = (value: Equipment) => {
@@ -287,6 +356,43 @@ export function ProposalForm({
       return;
     }
 
+    // Режим правки: все поля формы одним PATCH; замки за реальные изменения считает
+    // updateSite, поэтому прислать всё сразу — безопасно (ADR 0011 §2).
+    if (isAdminEdit && editing) {
+      const photoChange = photo
+        ? { action: "replace" as const, file: photo }
+        : isPhotoRemoved
+          ? { action: "remove" as const }
+          : { action: "keep" as const };
+      const result = await patchSite(editing.id, payload, photoChange);
+      setIsSending(false);
+
+      if (result.ok) {
+        dialogRef.current?.close();
+        onSubmitted();
+        return;
+      }
+      if (result.kind === "unauthorized") {
+        // Сессия истекла: серверная проверка cookie вернёт форму входа (как у очереди).
+        router.refresh();
+        return;
+      }
+      if (result.kind === "not_found") {
+        // Площадка исчезла (удалена в другом окне): править нечего, окно уходит,
+        // карта перечитается — для всех её уже нет.
+        dialogRef.current?.close();
+        onDeleted?.();
+        return;
+      }
+      if (result.kind === "fields") {
+        setFieldIssues(result.errors.map(({ field, reason }) => ({ field, reason })));
+        setFormError("invalid");
+        return;
+      }
+      setFormError("unavailable");
+      return;
+    }
+
     const result = await sendProposal(
       payload,
       photo,
@@ -307,6 +413,39 @@ export function ProposalForm({
     // Сервер отказал по полям: каждая ошибка показывается у своего поля, над кнопкой — общая.
     setFieldIssues(result.errors.map(({ field, reason }) => ({ field, reason })));
     setFormError("invalid");
+  };
+
+  /** «Отмена» в подтверждении удаления: возврат к обычному виду формы; фокус кнопке
+   *  «Удалить» вернёт эффект — она перемонтируется вместе с этим ответом setState. */
+  const cancelDelete = () => {
+    setIsConfirmingDelete(false);
+  };
+
+  const handleDelete = async () => {
+    if (!editing || isDeleting) {
+      return;
+    }
+    setIsDeleting(true);
+    const result = await removeSite(editing.id);
+    setIsDeleting(false);
+
+    if (result.ok) {
+      dialogRef.current?.close();
+      onDeleted?.();
+      return;
+    }
+    if (result.kind === "unauthorized") {
+      // Сессия истекла: серверная проверка cookie вернёт форму входа (как у очереди).
+      router.refresh();
+      return;
+    }
+    if (result.kind === "not_found") {
+      // Площадку уже удалили в другом окне: для карты её больше нет — ведём себя так же.
+      dialogRef.current?.close();
+      onDeleted?.();
+      return;
+    }
+    setFormError("unavailable");
   };
 
   // Ошибка точки — из двух источников: отказ сервера по своему коду и точка вне города.
@@ -357,6 +496,21 @@ export function ProposalForm({
             {titleText}
           </h2>
           <p className={styles.formLead}>{hintText}</p>
+          {/* Площадка из OSM: правку переносят в OSM руками (ADR 0005 §2) —
+              ссылка на объект должна быть под рукой у админа, не только у гостя. */}
+          {editing?.externalId && (
+            <p className={styles.fieldNote}>
+              <a
+                href={osmObjectUrl(editing.externalId)}
+                target="_blank"
+                rel="noopener noreferrer"
+                data-testid="edit-osm-link"
+                className={styles.textLink}
+              >
+                {messages["map.details.openInOsm"]}
+              </a>
+            </p>
+          )}
 
           <div className={styles.field}>
             <label className={styles.fieldLabel} htmlFor={nameId}>
@@ -412,6 +566,35 @@ export function ProposalForm({
                   className={styles.photoRemove}
                   onClick={removePhoto}
                   data-testid="proposal-photo-remove"
+                >
+                  {messages["form.photoRemove"]}
+                </button>
+              </div>
+            ) : editing?.photoId && !isPhotoRemoved ? (
+              /* Текущее фото площадки: опубликованное фото публично, поэтому превью —
+                 тем же адресом, что и окно «Подробнее» (ADR 0011 §4). */
+              <div className={styles.photoPicked}>
+                {/* eslint-disable-next-line @next/next/no-img-element -- уже перекодировано в WebP при приёме (ADR 0006) */}
+                <img
+                  src={`/api/photos/${editing.photoId}`}
+                  alt={messages["admin.sites.currentPhoto"]}
+                  className={styles.photoThumb}
+                  data-testid="site-photo-preview"
+                />
+                <span className={styles.photoName}>{messages["admin.sites.currentPhoto"]}</span>
+                <button
+                  type="button"
+                  className={styles.photoRemove}
+                  onClick={() => fileRef.current?.click()}
+                  data-testid="site-photo-replace"
+                >
+                  {messages["admin.sites.replacePhoto"]}
+                </button>
+                <button
+                  type="button"
+                  className={styles.photoRemove}
+                  onClick={removeCurrentPhoto}
+                  data-testid="site-photo-remove"
                 >
                   {messages["form.photoRemove"]}
                 </button>
@@ -478,7 +661,13 @@ export function ProposalForm({
               data-testid="proposal-point"
             >
               <MapPinIcon />
-              {hasPoint ? messages["form.pointPicked"] : messages["form.point"]}
+              {hasPoint
+                ? pointMoved
+                  ? messages["form.pointPicked"]
+                  : editing
+                    ? messages["admin.sites.movePoint"]
+                    : messages["form.pointPicked"]
+                : messages["form.point"]}
             </button>
             {renderFieldError("location", locationReason)}
             {/* Подсказка о возможном дубле не блокирует отправку: рядом бывает и вторая площадка. */}
@@ -513,8 +702,8 @@ export function ProposalForm({
           </div>
 
           {/* Ловушка для скриптов: человек поля не видит и не заполняет (ADR 0008).
-              Админский маршрут её не проверяет — в режиме adminAdd поля нет вовсе. */}
-          {!isAdminAdd && (
+              Админские маршруты её не проверяют — в них поля нет вовсе. */}
+          {mode === "guest" && (
             <input
               type="text"
               name={PROPOSAL_RULES.honeypotField}
@@ -543,6 +732,41 @@ export function ProposalForm({
             )}
           </div>
           <div className={styles.formActions}>
+            {/* Режим редактирования: слева внизу удаление с подтверждением (спецификация 0004). */}
+            {editing &&
+              (isConfirmingDelete ? (
+                <div className={styles.siteDeleteConfirm} data-testid="site-delete-confirm">
+                  <span>{messages["admin.sites.deleteConfirm"]}</span>
+                  <button
+                    ref={deleteCancelRef}
+                    type="button"
+                    className={styles.deleteCancelButton}
+                    onClick={cancelDelete}
+                    data-testid="site-delete-cancel"
+                  >
+                    {messages["admin.sites.deleteCancel"]}
+                  </button>
+                  <button
+                    type="button"
+                    className={styles.deleteConfirmButton}
+                    onClick={handleDelete}
+                    disabled={isDeleting}
+                    data-testid="site-delete-confirm-button"
+                  >
+                    {messages["admin.sites.delete"]}
+                  </button>
+                </div>
+              ) : (
+                <button
+                  ref={deleteButtonRef}
+                  type="button"
+                  className={styles.siteDeleteButton}
+                  onClick={() => setIsConfirmingDelete(true)}
+                  data-testid="site-delete"
+                >
+                  {messages["admin.sites.delete"]}
+                </button>
+              ))}
             <button
               type="submit"
               className={styles.primaryButton}

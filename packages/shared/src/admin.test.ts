@@ -14,6 +14,7 @@ import {
   adminSiteCreatedSchema,
   adminSiteErrorSchema,
   adminSiteErrorsSchema,
+  adminSitePhotoActionSchema,
 } from "./admin";
 import { formatMessage, messages, pluralFormRu } from "./i18n";
 
@@ -260,6 +261,16 @@ describe("adminSiteErrorSchema", () => {
   });
 });
 
+describe("adminSitePhotoActionSchema", () => {
+  it("accepts exactly the two explicit photo actions of a site patch", () => {
+    expect(adminSitePhotoActionSchema.parse("keep")).toBe("keep");
+    expect(adminSitePhotoActionSchema.parse("remove")).toBe("remove");
+    // Замена — не значение поля: её означает сам файл photo в multipart-форме.
+    expect(() => adminSitePhotoActionSchema.parse("replace")).toThrow();
+    expect(() => adminSitePhotoActionSchema.parse("")).toThrow();
+  });
+});
+
 describe("pluralFormRu", () => {
   it("tells the Russian plural forms apart", () => {
     const expected: [number, "one" | "few" | "many"][] = [
@@ -384,7 +395,6 @@ describe("admin i18n", () => {
       "admin.login.error.disabled",
       "admin.login.error.unavailable",
       "admin.home.logout",
-      "admin.home.back",
       "admin.logout.done",
     ] as const) {
       expect(messages[key].length, key).toBeGreaterThan(0);
@@ -407,7 +417,6 @@ describe("admin i18n", () => {
       "admin.login.error.disabled",
       "admin.login.error.unavailable",
       "admin.home.logout",
-      "admin.home.back",
       "admin.logout.done",
     ] as const) {
       expect(messages[key], key).toMatch(/[а-яё]/i);
@@ -429,5 +438,21 @@ describe("admin i18n", () => {
     expect(messages["admin.sites.formHint"]).toBe("Площадка сразу появится на карте, без модерации.");
     expect(messages["admin.sites.formSubmit"]).toBe("Добавить на карту");
     expect(messages["admin.sites.done"]).toBe("Площадка добавлена на карту");
+  });
+
+  it("keeps the exact texts of the admin edit and delete flow from the specification", () => {
+    expect(messages["admin.sites.edit"]).toBe("Редактировать");
+    expect(messages["admin.sites.editTitle"]).toBe("Редактировать площадку");
+    expect(messages["admin.sites.editHint"]).toBe("Изменения сразу появятся у всех пользователей.");
+    expect(messages["admin.sites.save"]).toBe("Сохранить");
+    expect(messages["admin.sites.saved"]).toBe("Изменения сохранены");
+    expect(messages["admin.sites.movePoint"]).toBe("Переместить точку на карте");
+    expect(messages["admin.sites.delete"]).toBe("Удалить");
+    expect(messages["admin.sites.deleteConfirm"]).toBe("Удалить площадку с карты навсегда?");
+    expect(messages["admin.sites.deleteCancel"]).toBe("Отмена");
+    expect(messages["admin.sites.deleteDone"]).toBe("Площадка удалена");
+    // Превью существующего фото — подписи админского режима, не из прототипа.
+    expect(messages["admin.sites.currentPhoto"]).toBe("Текущее фото");
+    expect(messages["admin.sites.replacePhoto"]).toBe("Загрузить другое");
   });
 });

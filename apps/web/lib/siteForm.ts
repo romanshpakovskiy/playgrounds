@@ -1,11 +1,14 @@
-import type { PhotoContent } from "@playgrounds/db";
+import type { PhotoContent, SitePhotoChange } from "@playgrounds/db";
 import { PhotoError, type ProcessedPhoto } from "@playgrounds/images";
 import {
+  adminSitePhotoActionSchema,
   SITE_LIMITS,
   siteInputSchema,
+  sitePatchSchema,
   toProposalFieldErrors,
   type ProposalFieldError,
   type SiteInput,
+  type SitePatch,
 } from "@playgrounds/shared";
 
 /**
@@ -66,6 +69,34 @@ export const parseSiteInput = (value: FormDataEntryValue | null): ParsedSiteInpu
   return { ok: true, input: result.data };
 };
 
+export type ParsedSitePatch =
+  | { ok: true; patch: SitePatch }
+  | { ok: false; errors: ProposalFieldError[] };
+
+/**
+ * Поле `data` правки площадки — JSON поверх частичной `sitePatchSchema`: правка
+ * обязана менять хотя бы одно поле, пустая — отказ по псевдополю `form`
+ * (ADR 0011 §1).
+ */
+export const parseSitePatch = (value: FormDataEntryValue | null): ParsedSitePatch => {
+  if (typeof value !== "string") {
+    return { ok: false, errors: [notASiteForm] };
+  }
+
+  let json: unknown;
+  try {
+    json = JSON.parse(value);
+  } catch {
+    return { ok: false, errors: [notASiteForm] };
+  }
+
+  const result = sitePatchSchema.safeParse(json);
+  if (!result.success) {
+    return { ok: false, errors: toProposalFieldErrors(result.error) };
+  }
+  return { ok: true, patch: result.data };
+};
+
 /** Почему фото из формы не принято: ошибка поля или неожиданный сбой обработки. */
 export type SitePhotoFailure =
   | { kind: "field"; error: ProposalFieldError }
@@ -124,4 +155,64 @@ export const readSitePhoto = async (
     // В тексте ошибки может быть путь на сервере — наружу отдаётся только код.
     return { ok: false, failure: { kind: "internal" } };
   }
+};
+
+/**
+ * Почему существующее фото площадки не удалось изменить: ошибка поля при замене,
+ * неожиданный сбой обработки, негодное значение `photoAction` или противоречие —
+ * файл вместе с явным действием (ADR 0011 §1). Последние два — не поля формы:
+ * маршрут отказывает с `invalid_request`.
+ */
+export type SitePhotoChangeFailure =
+  | { kind: "field"; error: ProposalFieldError }
+  | { kind: "internal" }
+  | { kind: "invalid_action" }
+  | { kind: "conflict" };
+
+export type SitePhotoChangeRead =
+  | { ok: true; change: SitePhotoChange }
+  | { ok: false; failure: SitePhotoChangeFailure };
+
+/**
+ * Читает из multipart-формы правки, что сделать с существующим фото площадки:
+ * нет ни файла, ни `photoAction` — оставить; `photoAction=remove` — убрать;
+ * файл `photo` — заменить. Файл вместе с `photoAction` — противоречие, а
+ * «replace» значением поля не передаётся: замену означает сам файл.
+ */
+export const readSitePhotoChange = async (
+  form: FormData,
+  processor: PhotoProcessor,
+): Promise<SitePhotoChangeRead> => {
+  const action = form.get("photoAction");
+  const entry = form.get("photo");
+
+  if (entry !== null && action !== null) {
+    return { ok: false, failure: { kind: "conflict" } };
+  }
+
+  if (action !== null) {
+    const parsed = adminSitePhotoActionSchema.safeParse(
+      typeof action === "string" ? action : Number.NaN,
+    );
+    if (!parsed.success) {
+      return { ok: false, failure: { kind: "invalid_action" } };
+    }
+    return parsed.data === "remove"
+      ? { ok: true, change: { action: "remove" } }
+      : { ok: true, change: { action: "keep" } };
+  }
+
+  if (entry === null) {
+    return { ok: true, change: { action: "keep" } };
+  }
+
+  // Замена — тот же разбор файла, что и у новой площадки: одна проверка на оба маршрута.
+  const read = await readSitePhoto(form, processor);
+  if (!read.ok) {
+    return read;
+  }
+  // Поле photo в форме есть, значит readSitePhoto вернул обработанное фото, не null.
+  return read.photo === null
+    ? { ok: true, change: { action: "keep" } }
+    : { ok: true, change: { action: "replace", photo: read.photo } };
 };
