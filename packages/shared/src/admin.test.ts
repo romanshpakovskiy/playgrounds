@@ -11,6 +11,9 @@ import {
   adminProposalDecisionResponseSchema,
   adminQueueCount,
   adminSessionSchema,
+  adminSiteCreatedSchema,
+  adminSiteErrorSchema,
+  adminSiteErrorsSchema,
 } from "./admin";
 import { formatMessage, messages, pluralFormRu } from "./i18n";
 
@@ -195,6 +198,68 @@ describe("adminModerationErrorSchema", () => {
   });
 });
 
+describe("adminSiteCreatedSchema", () => {
+  it("describes the site created by POST /api/admin/sites, in the shared summary form", () => {
+    const site = {
+      id: "123e4567-e89b-42d3-a456-426614174000",
+      externalId: null,
+      city: "minsk",
+      name: "Турники у школы",
+      location: { lon: 27.57, lat: 53.905 },
+      equipment: ["pull_up_bar"],
+      description: "Два турника и брусья.",
+      address: "ул. Школьная, 21",
+      photoId: null,
+      source: "user",
+    };
+
+    expect(adminSiteCreatedSchema.parse({ site })).toEqual({ site });
+    expect(() => adminSiteCreatedSchema.parse({ site: null })).toThrow();
+    expect(() => adminSiteCreatedSchema.parse({ site: { ...site, source: "imported" } })).toThrow();
+    // Ответ строгий: постороннее поле — не наш контракт.
+    expect(() => adminSiteCreatedSchema.parse({ site, created: true })).toThrow();
+  });
+});
+
+describe("adminSiteErrorsSchema", () => {
+  it("describes the refused input with the same field errors as the public form", () => {
+    const body = {
+      error: "invalid_site",
+      errors: [
+        { field: "name", reason: "required", message: "The name is required." },
+        { field: "location", reason: "outside_city", message: "The point is outside the pilot city." },
+      ],
+    };
+
+    expect(adminSiteErrorsSchema.parse(body)).toEqual(body);
+    // Код ошибки — только про площадку; ошибки полей — из общей схемы.
+    expect(() => adminSiteErrorsSchema.parse({ ...body, error: "invalid_proposal" })).toThrow();
+    expect(() =>
+      adminSiteErrorsSchema.parse({
+        error: "invalid_site",
+        errors: [{ field: "name", reason: "honeypot", message: "x" }],
+      }),
+    ).toThrow();
+    expect(() => adminSiteErrorsSchema.parse({ error: "invalid_site", errors: [] })).toThrow();
+  });
+});
+
+describe("adminSiteErrorSchema", () => {
+  it("lists every error code of the direct site creation API", () => {
+    for (const code of [
+      "unauthorized",
+      "forbidden_origin",
+      "invalid_request",
+      "invalid_site",
+      "database_unavailable",
+      "internal_error",
+    ] as const) {
+      expect(adminSiteErrorSchema.parse(code)).toBe(code);
+    }
+    expect(() => adminSiteErrorSchema.parse("invalid_proposal")).toThrow();
+  });
+});
+
 describe("pluralFormRu", () => {
   it("tells the Russian plural forms apart", () => {
     const expected: [number, "one" | "few" | "many"][] = [
@@ -318,7 +383,6 @@ describe("admin i18n", () => {
       "admin.login.error.rateLimit",
       "admin.login.error.disabled",
       "admin.login.error.unavailable",
-      "admin.home.loggedInAs",
       "admin.home.logout",
       "admin.home.back",
       "admin.logout.done",
@@ -342,7 +406,6 @@ describe("admin i18n", () => {
       "admin.login.error.rateLimit",
       "admin.login.error.disabled",
       "admin.login.error.unavailable",
-      "admin.home.loggedInAs",
       "admin.home.logout",
       "admin.home.back",
       "admin.logout.done",
@@ -361,9 +424,10 @@ describe("admin i18n", () => {
     );
   });
 
-  it("substitutes the administrator email into the authenticated greeting", () => {
-    expect(formatMessage("admin.home.loggedInAs", { email: "admin@example.com" })).toBe(
-      "Вы вошли как admin@example.com",
-    );
+  it("keeps the exact texts of the admin add-site form from the specification", () => {
+    expect(messages["admin.sites.formTitle"]).toBe("Добавить площадку");
+    expect(messages["admin.sites.formHint"]).toBe("Площадка сразу появится на карте, без модерации.");
+    expect(messages["admin.sites.formSubmit"]).toBe("Добавить на карту");
+    expect(messages["admin.sites.done"]).toBe("Площадка добавлена на карту");
   });
 });

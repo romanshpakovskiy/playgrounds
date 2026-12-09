@@ -1,6 +1,7 @@
 import {
   closeDb,
   createProposal,
+  deleteSite,
   getDb,
   readProposalForCheck,
   removeApprovedProposalForCheck,
@@ -12,7 +13,7 @@ import { expect, test, type Locator, type Page } from "@playwright/test";
 import { config } from "dotenv";
 
 import { ADMIN_EMAIL, ADMIN_PASSWORD } from "./support/admin";
-import { stubMapStyle } from "./support/map";
+import { contrastOf, stubMapStyle } from "./support/map";
 
 /*
  * Вход администратора и модерация заявок. Сервер получает тестовые ADMIN_EMAIL и
@@ -153,12 +154,12 @@ test("the right credentials open the admin map; «Выйти» in the menu retur
   expect(expiresIn).toBeGreaterThan(11 * 60 * 60);
   expect(expiresIn).toBeLessThan(13 * 60 * 60);
 
-  // Меню: email администратора, счётчик заявок и заглушка «Добавить площадку» до TASK-46.
+  // Меню: email администратора, счётчик заявок и активный «Добавить площадку» (TASK-46).
   await page.getByTestId("admin-menu-button").click();
   const menu = page.getByTestId("admin-menu");
   await expect(menu).toBeVisible();
   await expect(page.getByTestId("admin-home-email")).toHaveText(ADMIN_EMAIL);
-  await expect(menu.getByRole("button", { name: "Добавить площадку" })).toBeDisabled();
+  await expect(menu.getByTestId("admin-menu-add-site")).toBeEnabled();
   await expect(menu.getByTestId("admin-menu-counter")).toHaveText("0");
 
   const logout = page.waitForResponse(
@@ -479,6 +480,142 @@ test.describe("moderation of proposals", () => {
     } finally {
       // Решение так и не принято (маршрут подменён) — заявка ещё непроверенная.
       await removePendingProposalForCheck(seeded.id);
+      await closeDb();
+    }
+  });
+});
+
+test.describe("admin adds a site directly", () => {
+  test.beforeEach(async ({ page }, testInfo) => {
+    testInfo.setTimeout(60_000);
+    await stubMapStyle(page);
+  });
+
+  test("«Добавить площадку» publishes the site at once; guests see it and the filter finds it", async ({
+    page,
+  }) => {
+    const name = `E2E добавление ${Date.now()}`;
+    let siteId: string | null = null;
+
+    try {
+      await loginAsAdmin(page);
+
+      // Меню: пункт активен и открывает общую форму в админском режиме.
+      await page.getByTestId("admin-menu-button").click();
+      const menu = page.getByTestId("admin-menu");
+      await expect(menu).toBeVisible();
+      const addSite = menu.getByTestId("admin-menu-add-site");
+      await expect(addSite).toBeEnabled();
+      expect(await contrastOf(addSite)).toBeGreaterThanOrEqual(4.5);
+      await addSite.click();
+
+      // Форма та же, что у гостя: свои заголовок, пояснение и кнопка (AC #1, спецификация 0004).
+      const dialog = page.getByRole("dialog", { name: "Добавить площадку" });
+      await expect(dialog).toBeVisible();
+      const lead = dialog.getByText("Площадка сразу появится на карте, без модерации.");
+      await expect(lead).toBeVisible();
+      expect(await contrastOf(lead)).toBeGreaterThanOrEqual(4.5);
+      const submit = page.getByTestId("proposal-submit");
+      await expect(submit).toHaveText("Добавить на карту");
+      expect(await contrastOf(submit)).toBeGreaterThanOrEqual(4.5);
+
+      // Отправка недоступна, пока нет названия или точки (AC #1).
+      await expect(submit).toBeDisabled();
+      await page.getByTestId("proposal-name").fill(name);
+      await expect(submit).toBeDisabled();
+
+      // Поля формы: описание, адрес и снаряд «Турник» — по нему площадку ищет фильтр.
+      await page.getByTestId("proposal-description").fill("Два турника и брусья, резиновое покрытие.");
+      await page.getByTestId("proposal-address").fill("ул. E2E, 46");
+      await dialog.getByRole("button", { name: "Турник", exact: true }).click();
+
+      // Подсказка о возможном дубле — подменённым ответом поиска (как у окна заявки):
+      // она появляется и в админском режиме, но отправку не блокирует (AC #4, ADR 0008 §4).
+      await page.route(
+        /\/api\/sites\?/,
+        (route) =>
+          route.fulfill({
+            status: 200,
+            json: {
+              sites: [
+                {
+                  id: "123e4567-e89b-42d3-a456-426614174000",
+                  externalId: "node/2001",
+                  city: "minsk",
+                  name: "Турники у школы",
+                  location: { lon: CITIES.minsk.center.lon, lat: CITIES.minsk.center.lat },
+                  equipment: ["pull_up_bar"],
+                  description: null,
+                  address: null,
+                  photoId: null,
+                  source: "osm",
+                  distanceMeters: 31.6,
+                },
+              ],
+            },
+          }),
+      );
+
+      // Точка — тем же выбором, что у гостя. Клик на 200 px левее центра: площадка
+      // появится в стороне от центра города и не собьёт параллельные тесты, которые
+      // выбирают «одинокую» площадку ближайшей к центру.
+      await page.getByTestId("proposal-point").click();
+      await expect(page.getByTestId("picking-hint")).toBeVisible();
+      await page.mouse.click(
+        (page.viewportSize()?.width ?? 1280) / 2 - 200,
+        (page.viewportSize()?.height ?? 720) / 2,
+      );
+      await expect(page.getByTestId("draft-pin")).toBeVisible();
+
+      const hint = page.getByTestId("proposal-duplicate-hint");
+      await expect(hint).toContainText("«Турники у школы» — 32 м");
+      await expect(submit).toBeEnabled();
+
+      // Точка читается с карты целиком: координаты клика точнее любых расчётов в тесте.
+      const draft = await page.getByTestId("map-root").getAttribute("data-draft-point");
+      const [lon, lat] = (draft ?? "").split(",").map(Number);
+      expect(Number.isFinite(lon)).toBe(true);
+      expect(Number.isFinite(lat)).toBe(true);
+      // Дальше поиск дубля снова настоящий — подмена была только для подсказки.
+      await page.unroute(/\/api\/sites\?/);
+
+      const created = page.waitForResponse(
+        (response) => response.url().endsWith("/api/admin/sites") && response.request().method() === "POST",
+      );
+      await submit.click();
+      const response = await created;
+      expect(response.status()).toBe(201);
+      siteId = ((await response.json()) as { site: { id: string } }).site.id;
+
+      // Сообщение о результате (role=status) и площадка на карте админа — сразу.
+      await expect(
+        page.getByRole("status").filter({ hasText: "Площадка добавлена на карту" }),
+      ).toBeVisible();
+      await expect(page.getByTestId("map-sites-list")).toContainText(name);
+
+      // Публичный API отдаёт площадку сразу: источник user, записи заявки нет.
+      const nearby = await page.request.get(`/api/sites?lon=${lon}&lat=${lat}&radius=100&limit=100`);
+      const { sites } = (await nearby.json()) as { sites: { name: string | null; source: string }[] };
+      expect(sites.find((site) => site.name === name)).toMatchObject({ source: "user" });
+
+      // Гость видит площадку на «/».
+      await page.goto("/");
+      await page.waitForResponse((res) => res.url().includes("/api/sites/within"));
+      await expect(page.getByTestId("map-sites-list")).toContainText(name);
+
+      // Фильтр по снарядам находит добавленную площадку (AC #3).
+      await page.getByTestId("toggle-filters").click();
+      const filtered = page.waitForResponse(
+        (res) => res.url().includes("/api/sites/within") && res.url().includes("equipment=pull_up_bar"),
+      );
+      await page.getByTestId("equipment-filter").getByRole("button", { name: "Турник", exact: true }).click();
+      await filtered;
+      await expect(page.getByTestId("map-sites-list")).toContainText(name);
+    } finally {
+      // Собственная площадка удаляется целиком — база остаётся как была.
+      if (siteId) {
+        await deleteSite(getDb(), siteId);
+      }
       await closeDb();
     }
   });

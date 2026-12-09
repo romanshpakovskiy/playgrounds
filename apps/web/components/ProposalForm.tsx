@@ -12,6 +12,7 @@ import {
   type ProposalField,
   type ProposalFieldReason,
 } from "@playgrounds/shared";
+import { useRouter } from "next/navigation";
 import {
   useEffect,
   useId,
@@ -23,6 +24,7 @@ import {
   type RefObject,
 } from "react";
 
+import { sendSite } from "@/app/lib/admin/sites";
 import {
   findNearbyDuplicate,
   photoIssue,
@@ -37,7 +39,16 @@ type FormError = "invalid" | "limit" | "unavailable";
 
 type FieldIssue = { field: ProposalField; reason: ProposalFieldReason };
 
+/**
+ * Режим формы (спецификация 0004: одна форма на три режима): гость предлагает
+ * площадку на проверку, администратор добавляет её сразу. Тексты и адрес отправки
+ * зависят от режима, поля — одни и те же. Режим правки придёт в TASK-47.
+ */
+export type ProposalFormMode = "guest" | "adminAdd";
+
 type ProposalFormProps = {
+  /** Режим по умолчанию — гостевой: страница «/» своего поведения не меняет (ADR 0010 §3). */
+  mode?: ProposalFormMode;
   /** Идёт выбор точки: окно закрыто, пока посетитель кликает по карте. */
   isPicking: boolean;
   /** Выбранная на карте точка. */
@@ -58,7 +69,7 @@ const formErrorText = (kind: FormError): string =>
 const equipmentLabel = (value: Equipment): string =>
   messages[`map.filter.${value}` as keyof typeof messages];
 
-/** Enter в текстовом поле не отправляет заявку: для этого есть кнопка «Отправить на проверку». */
+/** Enter в текстовом поле не отправляет заявку: для этого есть кнопка отправки. */
 const keepEnterInField = (event: KeyboardEvent<HTMLInputElement>) => {
   if (event.key === "Enter") {
     event.preventDefault();
@@ -66,11 +77,13 @@ const keepEnterInField = (event: KeyboardEvent<HTMLInputElement>) => {
 };
 
 /**
- * Форма «Предложить площадку» (прототип): название, описание, фото, адрес, точка на карте
+ * Форма площадки (прототип): название, описание, фото, адрес, точка на карте
  * и снаряды. Нативный `<dialog>` держит фокус внутри и закрывается клавишей Esc. Пока
- * посетитель выбирает точку, окно закрыто, а состояние формы живёт — заполненное не теряется.
+ * точку выбирают, окно закрыто, а состояние формы живёт — заполненное не теряется.
+ * Гостевый режим отправляет заявку на проверку, админский публикует сразу (ADR 0010).
  */
 export function ProposalForm({
+  mode = "guest",
   isPicking,
   point,
   onPickPoint,
@@ -78,6 +91,7 @@ export function ProposalForm({
   onClose,
   returnFocusTo,
 }: ProposalFormProps) {
+  const router = useRouter();
   const dialogRef = useRef<HTMLDialogElement>(null);
   const nameRef = useRef<HTMLInputElement>(null);
   const pointRef = useRef<HTMLButtonElement>(null);
@@ -103,6 +117,12 @@ export function ProposalForm({
   } | null>(null);
   /** Время от открытия формы: быстрее трёх секунд заполняет скрипт, а не человек. */
   const openedAtRef = useRef<number | null>(null);
+
+  // Режим меняет только тексты и адрес отправки; поля и поведение окна — одни и те же.
+  const isAdminAdd = mode === "adminAdd";
+  const titleText = isAdminAdd ? messages["admin.sites.formTitle"] : messages["form.title"];
+  const hintText = isAdminAdd ? messages["admin.sites.formHint"] : messages["form.hint"];
+  const submitText = isAdminAdd ? messages["admin.sites.formSubmit"] : messages["form.submit"];
 
   const titleId = useId();
   const fieldId = useId();
@@ -235,14 +255,40 @@ export function ProposalForm({
     setIsSending(true);
     setFieldIssues([]);
     setFormError(null);
+    const payload = {
+      name,
+      description,
+      address: addressValue.trim() || null,
+      location: point,
+      equipment,
+    };
+
+    // Админ публикует площадку сразу: ни ловушки, ни времени заполнения (ADR 0010 §4).
+    if (isAdminAdd) {
+      const result = await sendSite(payload, photo);
+      setIsSending(false);
+
+      if (result.ok) {
+        dialogRef.current?.close();
+        onSubmitted();
+        return;
+      }
+      if (result.kind === "unauthorized") {
+        // Сессия истекла: серверная проверка cookie вернёт форму входа (как у очереди).
+        router.refresh();
+        return;
+      }
+      if (result.kind === "fields") {
+        setFieldIssues(result.errors.map(({ field, reason }) => ({ field, reason })));
+        setFormError("invalid");
+        return;
+      }
+      setFormError("unavailable");
+      return;
+    }
+
     const result = await sendProposal(
-      {
-        name,
-        description,
-        address: addressValue.trim() || null,
-        location: point,
-        equipment,
-      },
+      payload,
       photo,
       // Время считается от открытия формы, а не от клика: медленная сеть в счёт не идёт.
       { elapsedMs: Date.now() - (openedAtRef.current ?? Date.now()), website },
@@ -308,9 +354,9 @@ export function ProposalForm({
         {/* Поля прокручиваются, низ формы с кнопкой отправки закреплён. */}
         <div className={`${styles.modalBody} ${styles.formBody}`}>
           <h2 id={titleId} className={styles.modalTitle}>
-            {messages["form.title"]}
+            {titleText}
           </h2>
-          <p className={styles.formLead}>{messages["form.hint"]}</p>
+          <p className={styles.formLead}>{hintText}</p>
 
           <div className={styles.field}>
             <label className={styles.fieldLabel} htmlFor={nameId}>
@@ -466,18 +512,21 @@ export function ProposalForm({
             {renderFieldError("equipment")}
           </div>
 
-          {/* Ловушка для скриптов: человек поля не видит и не заполняет (ADR 0008). */}
-          <input
-            type="text"
-            name={PROPOSAL_RULES.honeypotField}
-            className={styles.srOnly}
-            tabIndex={-1}
-            autoComplete="off"
-            aria-hidden="true"
-            data-testid="proposal-website"
-            value={website}
-            onChange={(event) => setWebsite(event.target.value)}
-          />
+          {/* Ловушка для скриптов: человек поля не видит и не заполняет (ADR 0008).
+              Админский маршрут её не проверяет — в режиме adminAdd поля нет вовсе. */}
+          {!isAdminAdd && (
+            <input
+              type="text"
+              name={PROPOSAL_RULES.honeypotField}
+              className={styles.srOnly}
+              tabIndex={-1}
+              autoComplete="off"
+              aria-hidden="true"
+              data-testid="proposal-website"
+              value={website}
+              onChange={(event) => setWebsite(event.target.value)}
+            />
+          )}
 
         </div>
 
@@ -500,7 +549,7 @@ export function ProposalForm({
               disabled={!canSubmit}
               data-testid="proposal-submit"
             >
-              {messages["form.submit"]}
+              {submitText}
             </button>
           </div>
         </div>

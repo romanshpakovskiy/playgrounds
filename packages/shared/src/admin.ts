@@ -1,7 +1,8 @@
 import { z } from "zod";
 
 import { formatMessage, pluralFormRu } from "./i18n";
-import { proposalSchema, proposalStatusSchema } from "./proposals";
+import { proposalFieldErrorSchema, proposalSchema, proposalStatusSchema } from "./proposals";
+import { siteSummarySchema } from "./sites";
 
 /**
  * Email администратора сравнивается после trim и приведения к нижнему регистру,
@@ -80,6 +81,42 @@ export const adminModerationErrorSchema = z.enum([
   "database_unavailable",
 ]);
 export type AdminModerationError = z.infer<typeof adminModerationErrorSchema>;
+
+/**
+ * Ответ 201 маршрута `POST /api/admin/sites`: площадка, созданная администратором,
+ * в общей форме, которой пользуется карта и карточка (ADR 0010).
+ */
+export const adminSiteCreatedSchema = z
+  .object({ site: siteSummarySchema })
+  .strict();
+export type AdminSiteCreated = z.infer<typeof adminSiteCreatedSchema>;
+
+/**
+ * Ответ 400 того же маршрута: что именно не принято. Код ошибки — свой
+ * (`invalid_site`), а ошибки полей — та же общая структура, что у заявок:
+ * форма показывает их у своих полей (ADR 0010 §1).
+ */
+export const adminSiteErrorsSchema = z
+  .object({
+    error: z.literal("invalid_site"),
+    errors: z.array(proposalFieldErrorSchema).min(1),
+  })
+  .strict();
+export type AdminSiteErrors = z.infer<typeof adminSiteErrorsSchema>;
+
+/**
+ * Коды ошибок прямого добавления площадки. `internal_error` — неожиданный сбой
+ * обработки фото; наружу уходит только код.
+ */
+export const adminSiteErrorSchema = z.enum([
+  "unauthorized",
+  "forbidden_origin",
+  "invalid_request",
+  "invalid_site",
+  "database_unavailable",
+  "internal_error",
+]);
+export type AdminSiteError = z.infer<typeof adminSiteErrorSchema>;
 
 /**
  * Подзаголовок очереди в русских формах: «1 площадка ждёт решения»,
