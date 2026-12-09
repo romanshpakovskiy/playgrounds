@@ -8,21 +8,28 @@ import styles from "./MapView.module.css";
 
 type SiteCardProps = {
   site: SiteSummary;
+  /** Гость: открыть окно «Подробнее». */
   onDetails: () => void;
+  /**
+   * Админ: карточка получает единственную кнопку «Редактировать» (спецификация
+   * 0004 §«Карточка площадки», снимок 10) — «Подробнее» остаётся гостевым окном.
+   */
+  onEdit?: (() => void) | undefined;
   onClose: () => void;
 };
 
 /**
- * Карточка площадки справа внизу (прототип): название, крестик, описание, адрес и кнопка
- * «Подробнее». Именованный диалог: фокус переходит внутрь, Esc закрывает.
+ * Карточка площадки справа внизу (прототип): название, крестик, описание, адрес и
+ * одна кнопка — «Подробнее» у гостя, «Редактировать» в админке. Именованный диалог:
+ * фокус переходит внутрь, Esc закрывает.
  */
-export function SiteCard({ site, onDetails, onClose }: SiteCardProps) {
-  const detailsButtonRef = useRef<HTMLButtonElement>(null);
+export function SiteCard({ site, onDetails, onEdit, onClose }: SiteCardProps) {
+  const actionButtonRef = useRef<HTMLButtonElement>(null);
   const titleId = `${site.id}-card-title`;
 
-  // Фокус заходит в карточку вместе с ней: клавиатура сразу работает с кнопкой «Подробнее».
+  // Фокус заходит в карточку вместе с ней: клавиатура сразу работает с кнопкой.
   useEffect(() => {
-    detailsButtonRef.current?.focus();
+    actionButtonRef.current?.focus();
   }, []);
 
   const handleKeyDown = (event: KeyboardEvent<HTMLElement>) => {
@@ -63,14 +70,26 @@ export function SiteCard({ site, onDetails, onClose }: SiteCardProps) {
         <span>{site.address || messages["map.details.noAddress"]}</span>
       </p>
 
-      <button
-        ref={detailsButtonRef}
-        type="button"
-        className={styles.primaryButton}
-        onClick={onDetails}
-      >
-        {messages["map.card.details"]}
-      </button>
+      {onEdit ? (
+        <button
+          ref={actionButtonRef}
+          type="button"
+          className={styles.primaryButton}
+          onClick={onEdit}
+          data-testid="admin-card-edit"
+        >
+          {messages["admin.sites.edit"]}
+        </button>
+      ) : (
+        <button
+          ref={actionButtonRef}
+          type="button"
+          className={styles.primaryButton}
+          onClick={onDetails}
+        >
+          {messages["map.card.details"]}
+        </button>
+      )}
     </section>
   );
 }

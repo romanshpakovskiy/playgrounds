@@ -75,7 +75,8 @@ export async function stubGeolocation(page: Page, stub: GeolocationStub): Promis
 }
 
 export type NearbySite = {
-  externalId: string;
+  /** У собственных площадок объекта OSM нет — карточка открывается и для них. */
+  externalId: string | null;
   name: string | null;
   location: { lon: number; lat: number };
 };
@@ -107,10 +108,14 @@ export async function findIsolatedSite(page: Page): Promise<NearbySite> {
 }
 
 /** Открывает карточку площадки кликом по её метке в центре карты. */
-export async function openSiteCard(page: Page, site: NearbySite): Promise<void> {
+/**
+ * Открывает карточку площадки кликом по её метке в центре карты. Путь по умолчанию —
+ * гостевой «/»; админские сценарии передают «/admin» (сессия уже должна быть в cookie).
+ */
+export async function openSiteCard(page: Page, site: NearbySite, path = "/"): Promise<void> {
   await stubGeolocation(page, site.location);
 
-  await page.goto("/");
+  await page.goto(path);
   await page.waitForResponse((url) => url.url().includes("/api/sites/within"));
 
   // Перелёт к «положению устройства» заканчивается новым запросом площадок.

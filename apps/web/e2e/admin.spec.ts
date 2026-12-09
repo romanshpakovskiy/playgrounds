@@ -1,5 +1,6 @@
 import {
   closeDb,
+  createOwnSite,
   createProposal,
   deleteSite,
   getDb,
@@ -7,13 +8,15 @@ import {
   removeApprovedProposalForCheck,
   removePendingProposalForCheck,
   removeRejectedProposalForCheck,
+  removeSiteRowForCheck,
+  upsertOsmSites,
 } from "@playgrounds/db";
 import { CITIES, PROPOSAL_RULES, type Proposal } from "@playgrounds/shared";
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { config } from "dotenv";
 
 import { ADMIN_EMAIL, ADMIN_PASSWORD } from "./support/admin";
-import { contrastOf, stubMapStyle } from "./support/map";
+import { contrastOf, openSiteCard, stubMapStyle } from "./support/map";
 
 /*
  * Вход администратора и модерация заявок. Сервер получает тестовые ADMIN_EMAIL и
@@ -615,6 +618,298 @@ test.describe("admin adds a site directly", () => {
       // Собственная площадка удаляется целиком — база остаётся как была.
       if (siteId) {
         await deleteSite(getDb(), siteId);
+      }
+      await closeDb();
+    }
+  });
+});
+
+test.describe("admin edits and deletes sites", () => {
+  test.beforeEach(async ({ page }, testInfo) => {
+    testInfo.setTimeout(60_000);
+    await stubMapStyle(page);
+  });
+
+  /**
+   * Пустое место для посева: в радиусе 60 м нет чужих площадок — после «Вы здесь»
+   * клик по центру карты попадает в нашу метку и не задевает соседние.
+   */
+  const findFreeSpot = async (page: Page): Promise<{ lon: number; lat: number }> => {
+    for (const spot of [
+      { lon: 27.52, lat: 53.9 },
+      { lon: 27.51, lat: 53.895 },
+      { lon: 27.53, lat: 53.91 },
+      { lon: 27.5, lat: 53.93 },
+    ]) {
+      const nearby = await page.request.get(
+        `/api/sites?lon=${spot.lon}&lat=${spot.lat}&radius=60&limit=1`,
+      );
+      const { sites } = (await nearby.json()) as { sites: unknown[] };
+      if (sites.length === 0) {
+        return spot;
+      }
+    }
+    throw new Error("Не нашлось свободного места для посева площадки");
+  };
+
+  const waitForSiteMutation = (page: Page, siteId: string, method: "PATCH" | "DELETE") =>
+    page.waitForResponse(
+      (response) =>
+        response.url().includes(`/api/admin/sites/${siteId}`) && response.request().method() === method,
+    );
+
+  test("«Редактировать» saves the changes at once; guests see them, the moved point stays", async ({
+    page,
+  }) => {
+    const name = `E2E правка ${Date.now()}`;
+    const newName = `${name} — новая`;
+    let siteId: string | null = null;
+    let photoId: string | null = null;
+
+    try {
+      const spot = await findFreeSpot(page);
+      const seeded = await createOwnSite(
+        getDb(),
+        {
+          name,
+          description: "Два турника и брусья.",
+          address: "ул. E2E, 47",
+          location: spot,
+          equipment: ["pull_up_bar"],
+        },
+        { city: "minsk", photo: seededPhoto() },
+      );
+      siteId = seeded.id;
+      photoId = seeded.photoId;
+
+      await loginAsAdmin(page);
+      await openSiteCard(page, { externalId: seeded.externalId, name: seeded.name, location: spot }, "/admin");
+
+      // Карточка в админке: единственная кнопка — «Редактировать» (AC #1).
+      const card = page.getByTestId("site-card");
+      await expect(card).toBeVisible();
+      expect(await contrastOf(page.getByTestId("admin-card-edit"))).toBeGreaterThanOrEqual(4.5);
+      await expect(page.getByRole("button", { name: "Подробнее" })).toHaveCount(0);
+      await page.getByTestId("admin-card-edit").click();
+
+      // Форма редактирования: свои заголовок, пояснение и кнопка; поля заполнены заранее.
+      const dialog = page.getByRole("dialog", { name: "Редактировать площадку" });
+      await expect(dialog).toBeVisible();
+      await expect(dialog).toContainText("Изменения сразу появятся у всех пользователей.");
+      const submit = page.getByTestId("proposal-submit");
+      await expect(submit).toHaveText("Сохранить");
+      await expect(page.getByTestId("proposal-name")).toHaveValue(name);
+      await expect(page.getByTestId("proposal-address")).toHaveValue("ул. E2E, 47");
+      await expect(dialog.getByRole("button", { name: "Турник", exact: true })).toHaveAttribute(
+        "aria-pressed",
+        "true",
+      );
+      // Текущее фото — превью публичным адресом; ловушки антибота в админском режиме нет.
+      await expect(page.getByTestId("site-photo-preview")).toHaveAttribute(
+        "src",
+        `/api/photos/${photoId}`,
+      );
+      await expect(page.getByTestId("proposal-website")).toHaveCount(0);
+      // До переноса кнопка точки читается «Переместить точку на карте».
+      await expect(page.getByTestId("proposal-point")).toContainText("Переместить точку на карте");
+
+      // Смена названия и снаряда.
+      await page.getByTestId("proposal-name").fill(newName);
+      await dialog.getByRole("button", { name: "Брусья", exact: true }).click();
+      const saved = waitForSiteMutation(page, siteId, "PATCH");
+      await submit.click();
+      expect((await saved).status()).toBe(200);
+
+      // Сообщение о результате; карточка осталась открытой и показывает свежие данные.
+      await expect(
+        page.getByRole("status").filter({ hasText: "Изменения сохранены" }),
+      ).toBeVisible();
+      await expect(card).toContainText(newName);
+
+      // Гость видит правку сразу: публичный API отдаёт новые значения, фото не трогали.
+      const nearby = await page.request.get(
+        `/api/sites?lon=${spot.lon}&lat=${spot.lat}&radius=100&limit=10`,
+      );
+      const { sites } = (await nearby.json()) as {
+        sites: { name: string | null; equipment: string[] }[];
+      };
+      const edited = sites.find((site) => site.name === newName);
+      expect(edited).toMatchObject({
+        equipment: expect.arrayContaining(["pull_up_bar", "parallel_bars"]),
+      });
+      expect((await page.request.get(`/api/photos/${photoId}`)).status()).toBe(200);
+
+      // Перенос точки: черновик-метка, «Точка выбрана · изменить», новая точка у гостей.
+      await page.getByTestId("admin-card-edit").click();
+      await expect(dialog).toBeVisible();
+      await page.getByTestId("proposal-point").click();
+      await page.mouse.click(
+        (page.viewportSize()?.width ?? 1280) / 2 - 220,
+        (page.viewportSize()?.height ?? 720) / 2,
+      );
+      await expect(page.getByTestId("draft-pin")).toBeVisible();
+      await expect(page.getByTestId("proposal-point")).toContainText("Точка выбрана · изменить");
+      const draft = await page.getByTestId("map-root").getAttribute("data-draft-point");
+      const [lon, lat] = (draft ?? "").split(",").map(Number);
+
+      const moved = waitForSiteMutation(page, siteId, "PATCH");
+      await submit.click();
+      expect((await moved).status()).toBe(200);
+      await expect(
+        page.getByRole("status").filter({ hasText: "Изменения сохранены" }),
+      ).toBeVisible();
+
+      const atNewSpot = await page.request.get(`/api/sites?lon=${lon}&lat=${lat}&radius=100&limit=10`);
+      const { sites: movedSites } = (await atNewSpot.json()) as { sites: { name: string | null }[] };
+      expect(movedSites.some((site) => site.name === newName)).toBe(true);
+    } finally {
+      // Площадка после теста удалена продуктивным путём; строку подчищаем на случай сбоя.
+      if (siteId) {
+        await removeSiteRowForCheck(siteId);
+      }
+      await closeDb();
+    }
+  });
+
+  test("«Удалить» asks for confirmation; the cancel returns, the delete removes the site with its photo", async ({
+    page,
+  }) => {
+    const name = `E2E удаление ${Date.now()}`;
+    let siteId: string | null = null;
+    let photoId: string | null = null;
+
+    try {
+      const spot = await findFreeSpot(page);
+      const seeded = await createOwnSite(
+        getDb(),
+        {
+          name,
+          description: "Два турника и брусья.",
+          address: "ул. E2E, 48",
+          location: spot,
+          equipment: ["pull_up_bar"],
+        },
+        { city: "minsk", photo: seededPhoto() },
+      );
+      siteId = seeded.id;
+      photoId = seeded.photoId;
+
+      await loginAsAdmin(page);
+      await openSiteCard(page, { externalId: seeded.externalId, name: seeded.name, location: spot }, "/admin");
+      await page.getByTestId("admin-card-edit").click();
+
+      // Удаление: сначала подтверждение (AC #4).
+      const deleteButton = page.getByTestId("site-delete");
+      expect(await contrastOf(deleteButton)).toBeGreaterThanOrEqual(4.5);
+      await deleteButton.click();
+      const confirm = page.getByTestId("site-delete-confirm");
+      await expect(confirm).toContainText("Удалить площадку с карты навсегда?");
+      // Фокус — на «Отмена»: подтверждение доступно с клавиатуры, безопасное действие под рукой.
+      await expect(page.getByTestId("site-delete-cancel")).toBeFocused();
+      expect(
+        await contrastOf(page.getByTestId("site-delete-confirm-button")),
+      ).toBeGreaterThanOrEqual(4.5);
+
+      await page.getByTestId("site-delete-cancel").click();
+      await expect(page.getByTestId("site-delete-confirm")).toHaveCount(0);
+      await expect(page.getByTestId("site-delete")).toBeFocused();
+
+      // Само удаление.
+      await deleteButton.click();
+      const gone = waitForSiteMutation(page, siteId, "DELETE");
+      await page.getByTestId("site-delete-confirm-button").click();
+      expect((await gone).status()).toBe(204);
+
+      await expect(
+        page.getByRole("status").filter({ hasText: "Площадка удалена" }),
+      ).toBeVisible();
+      await expect(page.getByTestId("site-card")).toHaveCount(0);
+      await expect(page.getByTestId("map-sites-list")).not.toContainText(name);
+      expect((await page.request.get(`/api/sites/${siteId}`)).status()).toBe(404);
+      // Своя площадка ушла целиком — вместе с фото.
+      expect((await page.request.get(`/api/photos/${photoId}`)).status()).toBe(404);
+    } finally {
+      if (siteId) {
+        await removeSiteRowForCheck(siteId);
+      }
+      await closeDb();
+    }
+  });
+
+  test("an OSM site keeps its object link through the edit and disappears after the delete", async ({
+    page,
+  }) => {
+    const name = `E2E OSM ${Date.now()}`;
+    const newName = `${name} — правка`;
+    const externalId = `node/947${Date.now()}`;
+    let siteId: string | null = null;
+
+    try {
+      const spot = await findFreeSpot(page);
+      await upsertOsmSites(getDb(), [
+        {
+          externalId,
+          city: "minsk",
+          name,
+          location: spot,
+          equipment: ["pull_up_bar"],
+          sourceTags: { leisure: "fitness_station" },
+        },
+      ]);
+      const nearby = await page.request.get(
+        `/api/sites?lon=${spot.lon}&lat=${spot.lat}&radius=100&limit=10`,
+      );
+      const seeded = (
+        (await nearby.json()) as { sites: { id: string; name: string | null }[] }
+      ).sites.find((site) => site.name === name);
+      expect(seeded).toBeDefined();
+      siteId = seeded?.id ?? null;
+
+      await loginAsAdmin(page);
+      await openSiteCard(page, { externalId, name, location: spot }, "/admin");
+      await page.getByTestId("admin-card-edit").click();
+
+      // Ссылка на объект OSM — в форме правки, а не только в гостевом «Подробнее» (AC #3).
+      const dialog = page.getByRole("dialog", { name: "Редактировать площадку" });
+      await expect(dialog).toBeVisible();
+      const osmLink = page.getByTestId("edit-osm-link");
+      await expect(osmLink).toBeVisible();
+      await expect(osmLink).toHaveAttribute("href", expect.stringContaining("openstreetmap.org"));
+
+      await page.getByTestId("proposal-name").fill(newName);
+      const saved = waitForSiteMutation(page, siteId ?? "", "PATCH");
+      await page.getByTestId("proposal-submit").click();
+      expect((await saved).status()).toBe(200);
+      await expect(
+        page.getByRole("status").filter({ hasText: "Изменения сохранены" }),
+      ).toBeVisible();
+
+      // Гость видит новое название; площадка осталась из OSM с тем же объектом.
+      const after = await page.request.get(
+        `/api/sites?lon=${spot.lon}&lat=${spot.lat}&radius=100&limit=10`,
+      );
+      const edited = (
+        (await after.json()) as {
+          sites: { id: string; name: string | null; externalId: string | null; source: string }[];
+        }
+      ).sites.find((site) => site.id === siteId);
+      expect(edited).toMatchObject({ name: newName, source: "osm", externalId });
+
+      // Удаление: площадка из OSM пропадает с карты и из публичного API.
+      await page.getByTestId("admin-card-edit").click();
+      await expect(dialog).toBeVisible();
+      await page.getByTestId("site-delete").click();
+      const gone = waitForSiteMutation(page, siteId ?? "", "DELETE");
+      await page.getByTestId("site-delete-confirm-button").click();
+      expect((await gone).status()).toBe(204);
+      await expect(
+        page.getByRole("status").filter({ hasText: "Площадка удалена" }),
+      ).toBeVisible();
+      expect((await page.request.get(`/api/sites/${siteId}`)).status()).toBe(404);
+    } finally {
+      // Мягко удалённая запись площадки из OSM уходит целиком — вместе с внешним идентификатором.
+      if (siteId) {
+        await removeSiteRowForCheck(siteId);
       }
       await closeDb();
     }

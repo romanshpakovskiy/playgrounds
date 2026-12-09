@@ -6,6 +6,7 @@ export {
   removeApprovedProposalForCheck,
   removePendingProposalForCheck,
   removeRejectedProposalForCheck,
+  removeSiteRowForCheck,
 } from "./queries/testDatabase";
 import { checkDatabaseHealth } from "./queries/health";
 import {

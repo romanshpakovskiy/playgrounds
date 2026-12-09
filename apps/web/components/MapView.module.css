@@ -883,6 +883,99 @@ textarea.input {
   gap: 8px;
 }
 
+/* Режим редактирования: слева внизу — удаление с подтверждением (спецификация 0004,
+   снимок 11: «Удалить» с красной рамкой, после нажатия — вопрос и «Отмена»/«Удалить»). */
+.siteDeleteButton {
+  display: flex;
+  align-items: center;
+  flex: none;
+  height: 44px;
+  margin-right: auto;
+  padding: 0 20px;
+  border: 1px solid var(--error-text, #c0392b);
+  border-radius: 10px;
+  background: transparent;
+  color: var(--error-text, #c0392b);
+  cursor: pointer;
+  font: inherit;
+  font-weight: 600;
+}
+
+.siteDeleteButton:focus-visible {
+  outline: 2px solid var(--error-text, #c0392b);
+  outline-offset: 2px;
+}
+
+@media (hover: hover) {
+  .siteDeleteButton:hover {
+    background: var(--error-bg);
+  }
+}
+
+.siteDeleteConfirm {
+  display: flex;
+  align-items: center;
+  flex: none;
+  flex-wrap: wrap;
+  margin-right: auto;
+  gap: 8px;
+  color: var(--error-text, #c0392b);
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.deleteCancelButton {
+  flex: none;
+  height: 40px;
+  padding: 0 14px;
+  border: 1px solid var(--map-input-border);
+  border-radius: 10px;
+  background: var(--map-surface);
+  color: var(--map-text);
+  cursor: pointer;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.deleteCancelButton:focus-visible {
+  outline: 2px solid var(--accent-color);
+  outline-offset: 2px;
+}
+
+.deleteConfirmButton {
+  flex: none;
+  height: 40px;
+  padding: 0 14px;
+  border: 1px solid var(--error-text, #c0392b);
+  border-radius: 10px;
+  background: var(--error-text, #c0392b);
+  color: #ffffff;
+  cursor: pointer;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.deleteConfirmButton:focus-visible {
+  outline: 2px solid var(--error-text, #c0392b);
+  outline-offset: 2px;
+}
+
+.deleteConfirmButton:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+/* Превью текущего фото площадки в режиме правки: маленький снимок в строке с кнопками. */
+.photoThumb {
+  flex: none;
+  width: 36px;
+  height: 28px;
+  border-radius: 6px;
+  object-fit: cover;
+}
+
 /* Высота строки зарезервирована: кнопка не прыгает, когда подсказка появляется и уходит. */
 .formMessage {
   min-height: 20px;

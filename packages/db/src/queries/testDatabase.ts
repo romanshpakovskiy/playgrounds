@@ -171,3 +171,28 @@ export const removeRejectedProposalForCheck = async (id: string): Promise<boolea
     return rows.length === 1;
   });
 };
+
+/**
+ * Для сквозных тестов: убирает строку площадки целиком — с фото и связями заявок —
+ * какой бы она ни была. deleteSite после теста оставляет мягко удалённую запись
+ * площадки из OSM (ADR 0005 §3): она невидима, но занимает `external_id`, и убрать
+ * её можно только так. Возвращает false, если строки уже нет.
+ */
+export const removeSiteRowForCheck = async (id: string): Promise<boolean> => {
+  const siteId = z.uuid().parse(id);
+  return getDb().transaction(async (tx) => {
+    // Заявки отвязываются первыми: их site_id ссылается на строку площадки.
+    await tx.execute(sql`UPDATE site_proposals SET site_id = NULL WHERE site_id = ${siteId}`);
+    const rows = removedPhotoSchema.parse(
+      (await tx.execute(sql`
+        DELETE FROM sites WHERE sites.id = ${siteId}
+        RETURNING sites.photo_id AS photo_id
+      `)) as unknown,
+    );
+    const photoId = rows[0]?.photo_id;
+    if (photoId) {
+      await tx.execute(sql`DELETE FROM photos WHERE photos.id = ${photoId}`);
+    }
+    return rows.length === 1;
+  });
+};
