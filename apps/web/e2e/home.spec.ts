@@ -82,7 +82,12 @@ test("site card API returns one site by id; an unknown site and photo are 404", 
   const list = await (
     await request.get("/api/sites/within?west=27&south=53.7&east=28&north=54.2&limit=500")
   ).json();
-  const site = list.sites[0];
+  // Параллельные e2e-сценарии создают в той же области свои площадки с source=user
+  // («ул. E2E…»): карточку проверяем на сидированной площадке из OSM, не на первой попавшейся.
+  const site = list.sites.find(
+    (candidate: { source: string }) => candidate.source === "osm",
+  );
+  expect(site).toBeDefined();
   // Площадка в области приходит с полями карточки (спецификация 0004).
   expect(site).toMatchObject({
     id: expect.stringMatching(/^[0-9a-f-]{36}$/),
