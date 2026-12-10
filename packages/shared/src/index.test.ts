@@ -506,6 +506,7 @@ describe("form i18n", () => {
       "form.legalNote",
       "form.legalTerms",
       "form.legalPrivacy",
+      "form.addressLooking",
       "form.pick.hint",
       "form.pick.cancel",
       "form.pick.draftPin",
@@ -541,6 +542,8 @@ describe("form i18n", () => {
     expect(`${messages["form.legalNote"]} ${messages["form.legalTerms"]} и ${messages["form.legalPrivacy"]}.`).toBe(
       "Отправляя заявку, вы соглашаетесь с условиями использования и политикой конфиденциальности.",
     );
+    // Автоопределение адреса — приглушённая строка под полем, не блокирует ввод.
+    expect(messages["form.addressLooking"]).toBe("Определяем адрес…");
   });
 });
 

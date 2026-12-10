@@ -80,6 +80,18 @@ async function openForm(page: Page): Promise<void> {
   await expect(form(page)).toBeVisible();
 }
 
+/**
+ * Автоопределение адреса подменено пустым результатом: сценарии с пустым полем
+ * адреса при выборе точки обязаны быть детерминированными — настоящего Nominatim
+ * из e2e не зовём (ADR 0013, план задачи). Сценарии с заполненным адресом запроса
+ * не шлют вовсе: правило нетронутого поля.
+ */
+async function stubNoAddress(page: Page): Promise<void> {
+  await page.route(/\/api\/geocode\?/, (route) =>
+    route.fulfill({ status: 200, json: { address: null } }),
+  );
+}
+
 /** Выбирает точку кликом по карте: форма уходит и возвращается с выбранной точкой. */
 async function pickPointAt(page: Page, x: number, y: number): Promise<void> {
   await pointButton(page).click();
@@ -163,6 +175,8 @@ test("the guest form asks for agreement and links the policy and the terms", asy
 test("sending stays disabled until there is a name and a point; the hint names what is missing", async ({
   page,
 }) => {
+  await stubNoAddress(page);
+
   const sent: string[] = [];
   page.on("request", (request) => {
     if (request.url().endsWith("/api/proposals")) {
@@ -281,6 +295,8 @@ test("Esc while picking returns the form without closing it", async ({ page }) =
 test("a map click places the point: the draft pin appears, the form returns and the empty address is filled", async ({
   page,
 }) => {
+  await stubNoAddress(page);
+
   await openForm(page);
   const { x, y } = mapCenter(page);
   await pickPointAt(page, x, y);
@@ -301,6 +317,44 @@ test("a map click places the point: the draft pin appears, the form returns and 
   const [lon, lat] = (point ?? "").split(",").map(Number);
   expect(lon).toBeCloseTo(CITIES.minsk.center.lon, 3);
   expect(lat).toBeCloseTo(CITIES.minsk.center.lat, 3);
+});
+
+test("the picked point auto-fills the empty address field with the geocoded street", async ({
+  page,
+}) => {
+  // Ответ геокодера задержан: успевает показаться приглушённая «Определяем адрес…».
+  await page.route(/\/api\/geocode\?/, async (route) => {
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    await route.fulfill({ status: 200, json: { address: "Интернациональная улица, 36" } });
+  });
+
+  await openForm(page);
+  const { x, y } = mapCenter(page);
+  await pickPointAt(page, x, y);
+
+  await expect(page.getByTestId("address-looking")).toBeVisible();
+  // Поле не блокируется и становится обычным редактируемым адресом.
+  await expect(page.getByTestId("proposal-address")).toHaveValue("Интернациональная улица, 36");
+  await expect(page.getByTestId("address-looking")).toHaveCount(0);
+});
+
+test("an address typed by hand never goes to the geocoder and is never overwritten", async ({
+  page,
+}) => {
+  let geocodeCalls = 0;
+  await page.route(/\/api\/geocode\?/, (route) => {
+    geocodeCalls += 1;
+    return route.fulfill({ status: 200, json: { address: "Интернациональная улица, 36" } });
+  });
+
+  await openForm(page);
+  await page.getByTestId("proposal-address").fill("ул. Школьная, 21");
+  const { x, y } = mapCenter(page);
+  await pickPointAt(page, x, y);
+
+  await expect(page.getByTestId("proposal-address")).toHaveValue("ул. Школьная, 21");
+  // Нетронутое правило действует до запроса: геокодер вообще не звали.
+  expect(geocodeCalls).toBe(0);
 });
 
 test("an address typed by the visitor is kept; a second pick moves the pin", async ({ page }) => {
@@ -430,6 +484,7 @@ for (const failure of FAILURES) {
   test(`a ${failure.name} answer is explained in the form and keeps what was entered`, async ({
     page,
   }) => {
+    await stubNoAddress(page);
     await page.route("**/api/proposals", (route) =>
       route.fulfill({ status: failure.status, json: failure.body }),
     );
@@ -566,6 +621,7 @@ for (const colorScheme of ["light", "dark"] as const) {
   test(`the suggest button and the form stay readable in ${colorScheme} color scheme`, async ({
     page,
   }) => {
+    await stubNoAddress(page);
     await page.emulateMedia({ colorScheme });
     const suggest = page.getByTestId("suggest-site");
     await page.goto("/");
@@ -637,6 +693,8 @@ test("on a phone the suggest button stays clear of the map controls and of the n
 test("a point next to an existing site shows a duplicate hint that does not block sending", async ({
   page,
 }) => {
+  await stubNoAddress(page);
+
   // Подсказку даёт публичный поиск ближайших площадок — его ответ подменяем.
   const nearby = {
     id: "123e4567-e89b-42d3-a456-426614174000",

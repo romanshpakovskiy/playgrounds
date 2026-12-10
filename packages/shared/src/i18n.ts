@@ -88,6 +88,7 @@ export const messages = {
   "form.legalNote": "Отправляя заявку, вы соглашаетесь с",
   "form.legalTerms": "условиями использования",
   "form.legalPrivacy": "политикой конфиденциальности",
+  "form.addressLooking": "Определяем адрес…",
   "form.pick.hint": "Нажмите на карту, чтобы поставить точку",
   "form.pick.cancel": "Отмена",
   "form.pick.draftPin": "Новая площадка",

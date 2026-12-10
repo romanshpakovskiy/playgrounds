@@ -4,6 +4,7 @@ import {
   createProposal,
   deleteSite,
   getDb,
+  listProposals,
   readProposalForCheck,
   removeApprovedProposalForCheck,
   removePendingProposalForCheck,
@@ -11,7 +12,7 @@ import {
   removeSiteRowForCheck,
   upsertOsmSites,
 } from "@playgrounds/db";
-import { CITIES, PROPOSAL_RULES, type Proposal } from "@playgrounds/shared";
+import { adminQueueCount, CITIES, PROPOSAL_RULES, type Proposal } from "@playgrounds/shared";
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { config } from "dotenv";
 
@@ -158,12 +159,14 @@ test("the right credentials open the admin map; «Выйти» in the menu retur
   expect(expiresIn).toBeLessThan(13 * 60 * 60);
 
   // Меню: email администратора, счётчик заявок и активный «Добавить площадку» (TASK-46).
+  // Счётчик живой очереди не фиксируем: владелец может проверять заявки вручную —
+  // сами числа и подзаголовки проверяет сценарий модерации относительно базы.
   await page.getByTestId("admin-menu-button").click();
   const menu = page.getByTestId("admin-menu");
   await expect(menu).toBeVisible();
   await expect(page.getByTestId("admin-home-email")).toHaveText(ADMIN_EMAIL);
   await expect(menu.getByTestId("admin-menu-add-site")).toBeEnabled();
-  await expect(menu.getByTestId("admin-menu-counter")).toHaveText("0");
+  await expect(menu.getByTestId("admin-menu-counter")).toBeVisible();
 
   const logout = page.waitForResponse(
     (res) => res.url().endsWith("/api/admin/session") && res.request().method() === "DELETE",
@@ -195,6 +198,10 @@ test.describe("moderation of proposals", () => {
       let proposalId: string | null = null;
 
       try {
+        // Живая очередь не обязана быть пустой: владелец проверяет заявки руками.
+        // Счётчики ниже сравниваются с состоянием базы до отправки, а не с нулём.
+        const pendingsBefore = (await listProposals(getDb(), "pending")).length;
+
         // Гость отправляет заявку с фото через настоящую форму — дольше трёх секунд,
         // иначе сработал бы антибот и заявка не сохранилась бы.
         await page.goto("/");
@@ -239,13 +246,13 @@ test.describe("moderation of proposals", () => {
         await loginAsAdmin(page);
         const pin = page.getByRole("img", { name: `${name} — на модерации` });
         await expect(pin).toBeVisible();
-        await expect(page.getByTestId("admin-counter")).toHaveText("1");
+        await expect(page.getByTestId("admin-counter")).toHaveText(String(pendingsBefore + 1));
 
-        // Очередь: «1 площадка ждёт решения», элемент с названием и адресом.
+        // Очередь: подзаголовок согласован с живым состоянием, элемент — наша заявка.
         const queue = await openModerationQueue(page);
-        await expect(queue).toContainText("1 площадка ждёт решения");
-        const item = page.getByTestId("queue-item");
-        await expect(item).toContainText(name);
+        await expect(queue).toContainText(adminQueueCount(pendingsBefore + 1));
+        // В живой очереди могут быть чужие заявки — работаем только со своей.
+        const item = page.getByTestId("queue-item").filter({ hasText: name });
         await expect(item).toContainText("ул. E2E, 1");
 
         // Окно заявки: фото от пользователя, поля и отметка источника.
@@ -454,7 +461,8 @@ test.describe("moderation of proposals", () => {
 
       await loginAsAdmin(page);
       await openModerationQueue(page);
-      await page.getByTestId("queue-item").click();
+      // В живой очереди могут быть чужие заявки — открываем только свою.
+      await page.getByTestId("queue-item").filter({ hasText: name }).click();
 
       const modal = page.getByTestId("proposal-modal");
       // Заявка без фото: вместо снимка — заглушка.
@@ -744,8 +752,14 @@ test.describe("admin edits and deletes sites", () => {
       expect((await page.request.get(`/api/photos/${photoId}`)).status()).toBe(200);
 
       // Перенос точки: черновик-метка, «Точка выбрана · изменить», новая точка у гостей.
+      // Геокодер подменён: если нетронутое правило сломается, тест упадёт детерминированно,
+      // а не настоящим Nominatim; в режиме правки адрес не перезаписывается (ADR 0013 §3).
+      await page.route(/\/api\/geocode\?/, (route) =>
+        route.fulfill({ status: 200, json: { address: "Не этот адрес, 1" } }),
+      );
       await page.getByTestId("admin-card-edit").click();
       await expect(dialog).toBeVisible();
+      await expect(page.getByTestId("proposal-address")).toHaveValue("ул. E2E, 47");
       await page.getByTestId("proposal-point").click();
       await page.mouse.click(
         (page.viewportSize()?.width ?? 1280) / 2 - 220,
@@ -753,6 +767,8 @@ test.describe("admin edits and deletes sites", () => {
       );
       await expect(page.getByTestId("draft-pin")).toBeVisible();
       await expect(page.getByTestId("proposal-point")).toContainText("Точка выбрана · изменить");
+      // Адрес площадки пережил перенос точки без автозаполнения.
+      await expect(page.getByTestId("proposal-address")).toHaveValue("ул. E2E, 47");
       const draft = await page.getByTestId("map-root").getAttribute("data-draft-point");
       const [lon, lat] = (draft ?? "").split(",").map(Number);
 
