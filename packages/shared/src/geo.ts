@@ -2,8 +2,8 @@ import { z } from "zod";
 
 import { equipmentSchema } from "./equipment";
 
-const longitudeSchema = z.number().finite().min(-180).max(180);
-const latitudeSchema = z.number().finite().min(-90).max(90);
+export const longitudeSchema = z.number().finite().min(-180).max(180);
+export const latitudeSchema = z.number().finite().min(-90).max(90);
 
 export const coordinateSchema = z
   .object({

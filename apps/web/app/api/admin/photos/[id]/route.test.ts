@@ -8,7 +8,8 @@ const EMAIL = "admin@example.com";
 const PASSWORD_HASH =
   "scrypt:32768:8:1:0123456789abcdef:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
 const ORIGIN = "http://localhost:3000";
-const NOW = Date.UTC(2026, 11, 9, 12, 0, 0);
+// Живое «сейчас»: замороженная дата устаревает вместе с 12-часовой сессией.
+const NOW = Date.now();
 const PHOTO_ID = "123e4567-e89b-42d3-a456-426614174000";
 
 const photo: StoredPhoto = {

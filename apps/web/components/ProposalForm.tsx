@@ -27,6 +27,7 @@ import {
 } from "react";
 
 import { editSite as patchSite, removeSite, sendSite } from "@/app/lib/admin/sites";
+import { fetchAddress } from "@/app/lib/geocode";
 import { osmObjectUrl } from "@/app/lib/siteLinks";
 import {
   findNearbyDuplicate,
@@ -266,6 +267,45 @@ export function ProposalForm({
     editing !== null &&
     point !== null &&
     (point.lon !== editing.location.lon || point.lat !== editing.location.lat);
+
+  /**
+   * Автоопределение адреса — тем же поводом, что и подсказка о дубле: одна выбранная
+   * точка, не движение мыши (ADR 0013 §3). Запрос уходит, только пока поле пусто и
+   * нетронуто: гость и режим добавления, `address === null`; введённое вручную не
+   * перезаписывается, в режиме правки адрес площадки уже заполнен. Прилёт читает
+   * поле и точку по ref: печать или перепостановка точки во время полёта отменяет
+   * автозаполнение — медленный ответ от прежней точки не подставит свою улицу.
+   */
+  const addressRef = useRef(address);
+  const geocodePointRef = useRef(point);
+  const [isLookingAddress, setIsLookingAddress] = useState(false);
+  useEffect(() => {
+    if (point === null || pointOutsideCity || editing !== null || address !== null) {
+      return;
+    }
+    // Приглушённая строка включается в микрозадаче: эффект не рендерит каскадом.
+    void Promise.resolve()
+      .then(() => setIsLookingAddress(true))
+      .then(() => fetchAddress(point))
+      .then((found) => {
+        setIsLookingAddress(false);
+        if (
+          found !== null &&
+          addressRef.current === null &&
+          geocodePointRef.current === point
+        ) {
+          setAddress(found);
+        }
+      });
+  }, [point, address, editing, pointOutsideCity]);
+
+  // Поле и точка живут своей жизнью: ref'ы всегда видят актуальные значения на прилёте.
+  useEffect(() => {
+    addressRef.current = address;
+    geocodePointRef.current = point;
+  }, [address, point]);
+  // Приглушённая строка видна, только пока запрос летит и поле всё ещё нетронуто.
+  const isAddressLooking = isLookingAddress && address === null && editing === null;
 
   const close = () => {
     // Пока отправка или удаление в полёте, окно не закрывают: иначе результат потеряется
@@ -643,6 +683,12 @@ export function ProposalForm({
               maxLength={SITE_LIMITS.address}
               autoComplete="off"
             />
+            {/* Автоопределение не блокирует поле: приглушённая строка, без live-региона. */}
+            {isAddressLooking && (
+              <p className={styles.fieldNote} data-testid="address-looking">
+                {messages["form.addressLooking"]}
+              </p>
+            )}
           </div>
 
           <div className={styles.field}>

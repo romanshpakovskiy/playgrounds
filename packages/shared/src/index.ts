@@ -1,6 +1,7 @@
 export * from "./admin";
 export * from "./cities";
 export * from "./equipment";
+export * from "./geocode";
 export * from "./geo";
 export * from "./i18n";
 export * from "./overpass";
